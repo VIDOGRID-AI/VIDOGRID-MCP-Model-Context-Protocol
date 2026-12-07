@@ -52,7 +52,7 @@ class ModelSpec:
     id: str
     family: str
     kind: str
-    endpoint: str  # path under /uapi/v1
+    endpoint: str  # path under /uapi/v1, or a full /uapi/v2/... path
     summary: str
     send_model: str | None = None  # value for the `model` form field; None = endpoint takes no model field
     params: dict[str, Param] = field(default_factory=dict)
@@ -63,6 +63,12 @@ class ModelSpec:
     max_total_refs: int | None = None
     exclusive_refs: bool = False  # only one kind of reference (URLs OR history uuids) per request
     min_prompt_len: int = 1
+    max_prompt_len: int | None = None
+    takes_prompt: bool = True  # False: the route has no prompt field (e.g. Seedance draft upgrade)
+    # Frames mode: when the option frame_mode[0] equals frame_mode[1], image URLs (or history uuids, if no URLs) go to
+    # the single fields frame_fields (start, last) instead of the reference lists, and no other references are allowed.
+    frame_fields: tuple[str, str] | None = None
+    frame_mode: tuple[str, str] = ("mode", "frames")
     premium: bool = False
     pricing: str = ""  # how the charge is computed; the numbers come from the live price list (pricing.py)
     notes: str = ""
@@ -74,6 +80,12 @@ class ModelSpec:
     # Price list platform uapi charges this model from: "web" when the route looks prices up without a platform (the
     # backend's default, WEB) even though UAPI rows may exist. None = UAPI rows first, then WEB.
     price_platform: str | None = None
+    # Name in the website's model visibility flags (availability.py) when it differs from send_model / id. Extend and
+    # upgrade entries use the model they continue, so hiding a model also hides its extend.
+    flag_name: str | None = None
+    # Price-list row suffixes (`<price_name>_<suffix>`) this model can be charged at, when its own options do not name
+    # them (e.g. Seedance speed tiers map to backend modes).
+    price_modes: tuple[str, ...] | None = None
 
     def describe(self) -> dict:
         refs: dict[str, Any] = {}
@@ -128,18 +140,34 @@ for _m, _s in (("nano-banana-pro", "Highest quality Nano Banana."),
     ))
 
 # ---------------------------------------------------------------- images: others
+# /uapi/v2/imagen/grok: same model and price as v1, but ref_images takes up to 5 previous image generations in order.
 _add(ModelSpec(
-    id="grok-image", family="grok", kind="image", endpoint="/imagen/grok", premium=True,
-    summary="Grok image generation, up to 5 images per request.",
+    id="grok-image", family="grok", kind="image", endpoint="/uapi/v2/imagen/grok", premium=True,
+    summary="Grok image generation at 1K or 2K, up to 6 images per request.",
     params={
         "orientation": P("str", "landscape 16:9, portrait 9:16, square 1:1, vertical 2:3, horizontal 3:2.",
                          choices=("landscape", "portrait", "square", "vertical", "horizontal"), default="landscape"),
-        "num_result": P("int", "Number of images.", min=1, max=5, default=1),
-        "mode": P("str", "QUALITY applies to text-to-image only.", choices=("SPEED", "QUALITY"), default="SPEED"),
+        "num_result": P("int", "Number of images (each is charged).", min=1, max=6, default=1),
+        "resolution": P("str", choices=("1k", "2k"), default="1k"),
     },
-    history=Refs("ref_history", 1),
-    pricing="Flat price per image.",
-    notes="Paid plans only. No reference image URLs: only a previous image generation uuid (reference_history_uuids).",
+    history=Refs("ref_images", 5),
+    pricing="Flat price per image, by resolution.",
+    notes="Paid plans only. References are previous image generations (reference_history_uuids, up to 5, used in "
+          "order). Image URLs and uploaded files are not accepted as references by this model.",
+))
+_add(ModelSpec(
+    id="gpt-image-2", family="gpt-image", kind="image", endpoint="/imagen/gpt-image-2", premium=True,
+    summary="GPT Image 2: quality tiers low/medium/high, up to 12K.",
+    params={
+        "mode": P("str", "Quality tier.", choices=("low", "medium", "high"), default="low"),
+        "resolution": P("str", "Above 4K depends on the provider in use; the backend rejects what it cannot do.",
+                        choices=("1K", "2K", "4K", "8K", "10K", "12K"), default="2K"),
+        "aspect_ratio": P("str", choices=ASPECT_RATIOS_8, default="1:1"),
+    },
+    history=Refs("ref_history", 1), price_platform="web",
+    pricing="Flat price per image, by quality tier and resolution.",
+    notes="Premium plan only (GPT_IMAGE_2_PREMIUM_PLAN_REQUIRED otherwise). Reference: one previous image generation "
+          "uuid; image URLs are not accepted.",
 ))
 _add(ModelSpec(
     id="gpt-image-2.5", family="gpt-image", kind="image", endpoint="/imagen/gpt-image-2.5", premium=True,
@@ -149,6 +177,19 @@ _add(ModelSpec(
     notes="Premium plan only. No mode/resolution/background options. No reference image URLs: only a previous "
           "image generation uuid.",
 ))
+for _m, _s in (("gpt-image-2.6-flare", "GPT Image 2.6 Flare: five quality tiers up to max, up to 12K."),
+               ("gpt-image-2.6-sunburst", "GPT Image 2.6 Sunburst: the alternate 2.6 style, same options as Flare.")):
+    _add(ModelSpec(
+        id=_m, family="gpt-image", kind="image", endpoint=f"/imagen/{_m}", summary=_s,
+        params={
+            "mode": P("str", "Quality tier.", choices=("low", "medium", "high", "xhigh", "max"), default="low"),
+            "resolution": P("str", choices=("1K", "2K", "4K", "8K", "10K", "12K"), default="1K"),
+            "aspect_ratio": P("str", choices=ASPECT_RATIOS_8, default="1:1"),
+        },
+        history=Refs("ref_history", 1), price_platform="api",
+        pricing="Flat price per image, by quality tier and resolution.",
+        notes="Available on every plan. Reference: one previous image generation uuid; image URLs are not accepted.",
+    ))
 _add(ModelSpec(
     id="vela-ai-image", family="vela", kind="image", endpoint="/imagen/vela", premium=True,
     summary="Vela AI image: up to 4 variants from text, or edit one reference image.",
@@ -204,6 +245,18 @@ for _m, _s, _dur, _modes, _vid, _price in (
                            if _vid else ""),
     ))
 _add(ModelSpec(
+    id="veo-2", family="veo", kind="video", endpoint="/video-gen/veo", send_model="veo-2",
+    summary="Veo 2: the lowest-cost Veo, 4-8s at 720p/1080p.",
+    params={
+        "resolution": P("str", choices=("720p", "1080p"), default="720p"),
+        "duration": _VEO_DUR,
+        "aspect_ratio": P("str", choices=("16:9", "9:16"), default="16:9"),
+        "mode_image": P("str", "How reference images are used.", choices=("frame", "ingredient"), default="frame"),
+    },
+    image_urls=Refs("ref_images", 3), price_platform="web",
+    pricing="Flat price per video.", notes="Paid plans only. " + _VEO_NOTE,
+))
+_add(ModelSpec(
     id="veo-extend", family="veo", kind="extend", endpoint="/video-extend/veo",
     summary="Continue a Veo or Omni video from its last frame. Model, aspect ratio and resolution are inherited.",
     history=Refs("ref_history", 1, min=1),
@@ -219,14 +272,19 @@ _GROK_REF_NOTE = ("Use ONE reference method per request: image URLs (reference_i
                   "(reference_history_uuids takes the image_uuids that get_generation returns, not job uuids).")
 _GROK_15_DURATIONS = (4, 5, 6, 7, 8, 9, 10, 15)
 _GROK_LITE_DURATIONS = (6, 10, 15)
+# /uapi/v2 adds real first/last frames (image_mode=frame) next to ingredient images. Lite exists on v1 only.
 _add(ModelSpec(
-    id="grok-imagine-video-1.5", family="grok", kind="video", endpoint="/video-gen/grok-imagine-video-1.5",
-    premium=True, summary="Grok Imagine Video 1.5: 4-10s or 15s, up to 5 reference images.",
-    params={"duration": P("int", choices=_GROK_15_DURATIONS, default=6), "resolution": _GROK_RES,
+    id="grok-imagine-video-1.5", family="grok", kind="video", endpoint="/uapi/v2/video-gen/grok-imagine-video-1.5",
+    premium=True, summary="Grok Imagine Video 1.5: 4-10s or 15s, first/last frame or up to 5 ingredient images.",
+    params={"image_mode": P("str", "frame = 1-2 images are the first and last frame; ingredient = up to 5 images "
+                                   "guide subject and style (refer to them as @image1, @image2...).",
+                            choices=("frame", "ingredient"), default="frame", always_send=True),
+            "duration": P("int", choices=_GROK_15_DURATIONS, default=6), "resolution": _GROK_RES,
             "aspect_ratio": _GROK_ASPECT, "mode": _GROK_MODES, "skip_audio": P("bool", "True = silent video.")},
     image_urls=Refs("file_urls", 5), history=Refs("ref_images", 5), exclusive_refs=True,
+    frame_fields=("first_frame", "last_frame"), frame_mode=("image_mode", "frame"),
     pricing="Flat price per clip, by resolution x duration.",
-    notes="Paid plans only. With 2+ images, refer to them in the prompt as @image1, @image2... " + _GROK_REF_NOTE,
+    notes="Paid plans only. 1080p only for text-to-video or a single first frame. " + _GROK_REF_NOTE,
 ))
 _add(ModelSpec(
     id="grok-imagine-video-1.5-lite", family="grok", kind="video", endpoint="/video-gen/grok-imagine-video-1.5-lite",
@@ -244,26 +302,186 @@ for _m, _durs in (("grok-imagine-video-1.5", _GROK_15_DURATIONS), ("grok-imagine
         params={"duration": P("int", choices=_durs), "resolution": P("str", choices=("480p", "720p", "1080p")),
                 "mode": P("str", _GROK_MODES.description, choices=_GROK_MODES.choices), "skip_audio": P("bool")},
         history=Refs("ref_history", 1, min=1),
-        pricing=f"Same as {_m}.", price_name=_m,
+        pricing=f"Same as {_m}.", price_name=_m, flag_name=_m,
     ))
 
-# ---------------------------------------------------------------- video: Seedance (/video-gen/seedance)
-for _m, _s, _durs in (("sd-2", "Seedance 2: cost-effective, 5/10/15s.", (5, 10, 15)),
-                      ("sd-2.5", "Seedance 2.5: cost-effective, up to 30s.", (5, 10, 30))):
+# ---------------------------------------------------------------- video: Seedance 2 (/video-gen/seedance-v2)
+# The public v2 route takes these names and maps (model, mode, speed) to the backend's internal ids
+# (app/helpers/seedance_model_names.py). When the Seedance Plus provider is switched on, the backend moves a run to the
+# model's *-plus twin by itself, so one entry here covers both; limits below are the larger (Plus) ones and the
+# backend rejects what the provider in use cannot do. Plus runs cap prompts at 4000 characters.
+# sd-2 / sd-2.5 are retired (400 "no longer available").
+_SD_ASPECT = P("str", choices=ASPECT_RATIOS_6, default="16:9")
+_SD_NOTE = ("Paid plans only. References are URLs (upload your own files with upload_media). Reference videos: mp4/webm, "
+            "max 60MB; audios: mp3/wav, max 60MB, 30s total. Images max 15MB. Cannot be extended once the run used "
+            "Seedance Plus (the default provider can change). Charged per second of video.")
+_SD_FRAMES = ("Use options.mode='frames' with 1-2 reference_image_urls (start frame, then last frame), or "
+              "mode='omni' for reference images, videos and audios. ")
+for (_m, _s, _modes, _speeds, _res, _dur, _imgs, _vids, _auds, _total, _price, _pmodes, _flag) in (
+    ("seedance-2.0", "Seedance 2.0: start/end frames or multi-reference (omni), 4-15s, up to 4K.",
+     ("omni", "frames"), ("vip", "slow"), ("480p", "720p", "1080p", "4k"), (4, 15), 9, 3, 3, 12,
+     "seedance-2-omni", ("pro", "pro-vip"), "seedance-2-omni"),
+    ("seedance-2.0-fast", "Seedance 2.0 Fast: quicker and cheaper, 4-15s, 720p.",
+     ("omni", "frames"), ("vip", "slow"), ("480p", "720p"), (4, 15), 9, 3, 3, 12,
+     "seedance-2-omni", ("fast", "fast-vip"), "seedance-2-omni"),
+    ("seedance-2.0-mini", "Seedance 2.0 Mini: the cheapest Seedance 2.0, 4-15s.",
+     None, ("vip", "slow"), ("480p", "720p"), (4, 15), 9, 3, 3, 12,
+     "seedance-2-mini", ("business_mini", "business_mini_vip"), "seedance-2-mini"),
+    ("seedance-2.5-omni", "Seedance 2.5: multi-reference video up to 30s and 4K.",
+     ("omni", "frames"), ("vip", "slow", "svip"), ("480p", "720p", "1080p", "4k"), (4, 30), 30, 10, 10, 50,
+     "seedance-2-5-omni", ("cheap", "pro-vip", "official"), "seedance-2-5-omni"),
+    ("seedance-2.5-flash", "Seedance 2.5 Flash: fast multi-reference video up to 30s.",
+     None, ("vip", "slow"), ("480p", "720p"), (4, 30), 10, 5, 5, None,
+     "seedance-2-5-flash", ("cheap", "vip"), "seedance-2-5-flash"),
+    ("seedance-2.5-draft", "Seedance 2.5 Draft: cheap 480p preview, upgradable to 1080p/4K later.",
+     None, ("vip",), ("480p",), (4, 30), 30, 10, 10, 50,
+     "seedance-2-5-draft", ("pro-vip",), "seedance-2-5-draft"),
+):
+    _params = {
+        "speed": P("str", "Queue tier: vip (default), slow (cheaper, longer wait)" +
+                   (", svip (official, priciest)." if "svip" in _speeds else "."), choices=_speeds, default="vip"),
+        "resolution": P("str", choices=_res, default=_res[0] if len(_res) == 1 else "720p",
+                        always_send=len(_res) == 1),
+        "duration": P("int", "Seconds.", min=_dur[0], max=_dur[1], default=5),
+        "aspect_ratio": _SD_ASPECT,
+    }
+    if _modes:
+        # Required by the backend for 2.0 / 2.0-fast; 2.5-omni defaults to omni. Frames on 2.5-omni needs Plus.
+        _params = {"mode": P("str", "omni = reference images/videos/audios; frames = start/last frame images.",
+                             choices=_modes, default="omni", always_send=True), **_params}
     _add(ModelSpec(
-        id=_m, family="seedance", kind="video", endpoint="/video-gen/seedance", send_model=_m, summary=_s,
-        params={
-            # The backend defaults are mode=fast and duration=4, both invalid for these models, so always send.
-            "mode": P("str", "Required by the backend.", choices=("lower",), default="lower", always_send=True),
-            "duration": P("int", choices=_durs, default=5, always_send=True),
-            "aspect_ratio": P("str", choices=ASPECT_RATIOS_6, default="16:9"),
-            "resolution": P("str", choices=("720p",), default="720p"),
-        },
-        image_urls=Refs("ref_images", 4),
-        pricing="Flat price per clip, by duration.",
-        price_platform="web",
-        notes="Up to 4 reference images, 15MB each. No reference videos or audio. Cannot be extended.",
+        id=_m, family="seedance", kind="video", endpoint="/video-gen/seedance-v2", send_model=_m, summary=_s,
+        premium=True, params=_params,
+        image_urls=Refs("reference_images", _imgs), video_urls=Refs("reference_videos", _vids),
+        audio_urls=Refs("reference_audios", _auds), max_total_refs=_total,
+        frame_fields=("start_frame", "last_frame") if _modes else None,
+        max_prompt_len=4000, price_name=_price, price_modes=_pmodes, price_platform="web", flag_name=_flag,
+        pricing="Per second of video, by resolution and speed tier; reference videos add a surcharge.",
+        notes=(_SD_FRAMES if _modes else "") + _SD_NOTE,
     ))
+_add(ModelSpec(
+    id="seedance-extend", family="seedance", kind="extend", endpoint="/video-extend/seedance", premium=True,
+    summary="Continue a Seedance video from its last frame. Model, aspect ratio, duration and resolution are inherited.",
+    history=Refs("ref_history", 1, min=1), flag_name="seedance-2-omni", price_platform="web",
+    pricing="Charged the original video's model price for the same duration.",
+    notes="Videos that ran on Seedance Plus (model name ending in -plus) cannot be extended.",
+))
+_add(ModelSpec(
+    id="seedance-2.5-draft-upgrade", family="seedance", kind="extend", endpoint="/video-gen/seedance/upgrade-draft",
+    premium=True, takes_prompt=False,
+    summary="Re-render a completed seedance-2.5-draft video at 1080p or 4K with the same prompt and settings.",
+    params={"resolution": P("str", choices=("1080p", "4k"), default="1080p")},
+    history=Refs("ref_history", 1, min=1), flag_name="seedance-2-5-draft", price_name="seedance-2-5-draft",
+    price_modes=("pro-vip",), price_platform="web",
+    pricing="Per second of the draft, at the target resolution.",
+    notes="Only 480p drafts made with seedance-2.5-draft on the default provider (model name seedance-2-5-draft, not "
+          "-plus). Each draft can be upgraded once; a failed upgrade can be retried. No prompt needed.",
+))
+
+# ---------------------------------------------------------------- video: Kling (/video-gen/kling)
+# From vidogrid-backend app/api/user_api/v1/video/kling.py and vidogrid-common kling_rules.py (no public docs page).
+# References are URLs (ref_images / ref_videos); the uapi route does not take history uuids. Charged per second, from
+# the WEB price rows. Not offered: kling-video-lipsync (uapi has no audio input) and Kling extend (not on the website).
+_KL_ASPECT = P("str", choices=("16:9", "9:16", "1:1"), default="16:9")
+_KL_MODE_IMAGE = P("str", "frame = images are the start (and end) frame; ingredient = images are subject/style "
+                   "references (mention them in the prompt as @image1, @image2...).",
+                   choices=("frame", "ingredient"), default="frame")
+_KL_NOTE = "Paid plans only. Reference images max 15MB; reference videos max 50MB and 30s."
+_KL_MOTION_NOTE = ("Needs exactly one subject image and one motion reference video; the clip copies the video's "
+                   "motion and lasts as long as it (charged per second of the reference video). ")
+
+
+def _kling(id, summary, params, *, images=None, videos=None, notes="", pricing="Per second of video, by mode."):
+    _add(ModelSpec(
+        id=id, family="kling", kind="video", endpoint="/video-gen/kling", send_model=id, summary=summary,
+        premium=True, params=params, image_urls=images, video_urls=videos, price_platform="web",
+        pricing=pricing, notes=(notes + " " + _KL_NOTE).strip(),
+    ))
+
+
+_kling("kling-video-4-0", "Kling 4.0: 3-30s at 720p/1080p, frames, up to 10 references and 2 reference videos.",
+       {"mode": P("str", "The resolution.", choices=("720p", "1080p"), default="720p", always_send=True),
+        "duration": P("int", "Seconds.", min=3, max=30, default=5), "aspect_ratio": _KL_ASPECT,
+        "mode_image": _KL_MODE_IMAGE},
+       images=Refs("ref_images", 10), videos=Refs("ref_videos", 2),
+       notes="With a reference video, all images become references (no start/end frames). Reference videos add a "
+             "surcharge.")
+_kling("kling-video-4-0-flash", "Kling 4.0 Flash: faster and cheaper 4.0, 3-20s at 720p.",
+       {"mode": P("str", "The resolution.", choices=("720p",), default="720p", always_send=True),
+        "duration": P("int", "Seconds.", min=3, max=20, default=5), "aspect_ratio": _KL_ASPECT,
+        "mode_image": _KL_MODE_IMAGE},
+       images=Refs("ref_images", 10), videos=Refs("ref_videos", 2),
+       notes="Frame mode uses the first image as the start frame. Reference videos (max 20s) add a surcharge.")
+_kling("kling-video-3-0", "Kling 3.0: 3-15s up to 4K, start/end frames or up to 7 references.",
+       {"mode": P("str", "Quality tier and resolution.", choices=(
+            "standard_720", "standard_1080", "standard_4K", "professional_720", "professional_1080",
+            "professional_4K"), default="standard_720", always_send=True),
+        "duration": P("int", "Seconds.", min=3, max=15, default=5), "aspect_ratio": _KL_ASPECT,
+        "mode_image": _KL_MODE_IMAGE},
+       images=Refs("ref_images", 7), notes="Frame mode: 1-2 images (start, end). Ingredient mode: up to 7.",
+       pricing="Per second of video, by tier (standard/professional) and resolution.")
+_kling("kling-video-2-6", "Kling 2.6: 5 or 10s, optional native audio (professional_audio).",
+       {"mode": P("str", choices=("standard", "professional", "professional_audio"), default="standard"),
+        "duration": P("int", choices=(5, 10), default=5, always_send=True), "aspect_ratio": _KL_ASPECT},
+       images=Refs("ref_images", 1), notes="Optional start-frame image.")
+_kling("kling-video-2-5", "Kling 2.5: 5 or 10s; relax mode is the cheapest Kling (5s only).",
+       {"mode": P("str", choices=("relax", "standard", "professional"), default="standard"),
+        "duration": P("int", "relax mode: 5 only.", choices=(5, 10), default=5, always_send=True),
+        "aspect_ratio": _KL_ASPECT},
+       images=Refs("ref_images", 1), notes="Optional start-frame image.")
+_kling("kling-video-2-1-5s", "Kling 2.1, 5s clips with optional start and end frames.",
+       {"mode": P("str", choices=("standard", "professional"), default="standard"),
+        "duration": P("int", choices=(5,), default=5, always_send=True), "aspect_ratio": _KL_ASPECT},
+       images=Refs("ref_images", 2), notes="Optional start and end frame images, in that order.")
+_kling("kling-video-2-1-10s", "Kling 2.1, 10s clips with an optional start frame.",
+       {"mode": P("str", choices=("standard", "professional"), default="standard"),
+        "duration": P("int", choices=(10,), default=10, always_send=True), "aspect_ratio": _KL_ASPECT},
+       images=Refs("ref_images", 1), notes="Optional start-frame image.")
+_kling("kling-video-3-0-edit", "Kling 3.0 Edit: change an existing video with a prompt and optional images.",
+       {"mode": P("str", "standard = 720p, professional = 1080p.", choices=("standard", "professional"),
+                  default="standard"), "aspect_ratio": _KL_ASPECT},
+       images=Refs("ref_images", 4), videos=Refs("ref_videos", 1, min=1),
+       notes="Needs the video to edit (max 30s); the result lasts as long as it and is charged per second of it.")
+for _m, _s, _modes in (
+    ("kling-video-motion-4", "Kling Motion 4: animate a subject image with the motion of a reference video.",
+     P("str", "The resolution.", choices=("720p", "1080p"), default="720p", always_send=True)),
+    ("kling-video-motion-3", "Kling Motion 3: animate a subject image with the motion of a reference video.",
+     P("str", "standard = 720p, professional = 1080p.", choices=("standard", "professional"), default="standard")),
+    ("kling-video-motion", "Kling Motion: the cheapest motion transfer.",
+     P("str", "standard = 720p, professional = 1080p.", choices=("standard", "professional"), default="standard")),
+):
+    _kling(_m, _s, {"mode": _modes}, images=Refs("ref_images", 1, min=1), videos=Refs("ref_videos", 1, min=1),
+           notes=_KL_MOTION_NOTE, pricing="Per second of the reference video, by mode.")
+
+# ---------------------------------------------------------------- video: Flux / MiniMax (no public docs page)
+# The backend defaults (mode=fast, duration=4) are invalid for both, so mode and duration are always sent.
+_add(ModelSpec(
+    id="flux-3", family="flux", kind="video", endpoint="/video-gen/flux", send_model="flux-3", premium=True,
+    summary="Flux 3 (Black Forest Labs): 5-20s video at 720p/1080p, up to 10 reference images.",
+    params={
+        "mode": P("str", "Required by the backend.", choices=("vip",), default="vip", always_send=True),
+        "duration": P("int", "Seconds.", min=5, max=20, default=5, always_send=True),
+        "resolution": P("str", choices=("720p", "1080p"), default="720p"),
+        "aspect_ratio": P("str", choices=("16:9", "9:16", "1:1", "3:4", "4:3", "2:1", "21:9"), default="16:9"),
+    },
+    image_urls=Refs("ref_images", 10), price_platform="web", price_modes=("vip",),
+    pricing="Per second of video, by resolution.",
+    notes="Paid plans only. Reference images max 15MB. No reference videos or audio.",
+))
+_add(ModelSpec(
+    id="minimax-h3", family="minimax", kind="video", endpoint="/video-gen/minimax", send_model="minimax-h3",
+    premium=True, summary="MiniMax H3: 5-15s 2K video with image, video and audio references.",
+    params={
+        "mode": P("str", "Required by the backend.", choices=("standard",), default="standard", always_send=True),
+        "duration": P("int", "Seconds.", min=5, max=15, default=5, always_send=True),
+        "aspect_ratio": P("str", choices=ASPECT_RATIOS_6, default="16:9"),
+    },
+    image_urls=Refs("ref_images", 9), video_urls=Refs("ref_videos", 2), audio_urls=Refs("ref_audios", 2),
+    max_total_refs=13, price_platform="web", price_modes=("standard",),
+    pricing="Per second of video.",
+    notes="Paid plans only. Up to 13 references in total. Images max 15MB; videos mp4/webm and audios mp3/wav, "
+          "each max 60MB and 15s. Output is 2K.",
+))
 
 # ---------------------------------------------------------------- video: Vela / Muse
 _add(ModelSpec(
@@ -348,9 +566,11 @@ def build_request(
 ) -> tuple[str, dict[str, Any]]:
     """Validate a call against the spec and return (endpoint, form fields). Raises VidoGridError."""
     prompt = (prompt or "").strip()
-    if len(prompt) < spec.min_prompt_len:
+    if spec.takes_prompt and len(prompt) < spec.min_prompt_len:
         need = f"at least {spec.min_prompt_len} characters" if spec.min_prompt_len > 1 else "a non-empty prompt"
         raise VidoGridError(f"{spec.id} needs {need}.")
+    if spec.max_prompt_len is not None and len(prompt) > spec.max_prompt_len:
+        raise VidoGridError(f"{spec.id} accepts prompts of at most {spec.max_prompt_len} characters, got {len(prompt)}.")
 
     options = dict(options or {})
     unknown = sorted(set(options) - set(spec.params))
@@ -358,7 +578,7 @@ def build_request(
         allowed = sorted(spec.params) or "none"
         raise VidoGridError(f"Unknown option(s) {unknown} for {spec.id}. Allowed options: {allowed}.")
 
-    fields: dict[str, Any] = {"prompt": prompt}
+    fields: dict[str, Any] = {"prompt": prompt} if spec.takes_prompt else {}
     if spec.send_model:
         fields["model"] = spec.send_model
     for name, p in spec.params.items():
@@ -367,6 +587,23 @@ def build_request(
         elif p.always_send and p.default is not None:
             fields[name] = p.default
 
+    if spec.frame_fields and fields.get(spec.frame_mode[0]) == spec.frame_mode[1]:
+        urls = [v for v in (image_urls or []) if v]
+        uuids = [v for v in (history_uuids or []) if v]
+        if urls and uuids:
+            raise VidoGridError(f"{spec.id}: give the frames either as image URLs or as history uuids, not both.")
+        frames = urls or uuids
+        if uuids and not spec.history:
+            raise VidoGridError(f"{spec.id} frames must be image URLs.")
+        if len(frames) > 2:
+            raise VidoGridError(f"{spec.id} in {spec.frame_mode[1]} mode takes at most 2 images (start frame, last "
+                                f"frame). For more images use {spec.frame_mode[0]}='"
+                                f"{'omni' if spec.frame_mode[1] == 'frames' else 'ingredient'}'.")
+        if any((video_urls, audio_urls)):
+            raise VidoGridError(f"{spec.id} in {spec.frame_mode[1]} mode takes only start/last frame images.")
+        for name, url in zip(spec.frame_fields, frames):
+            fields[name] = url
+        return spec.endpoint, fields
     imgs = _check_refs("reference images", spec.image_urls, image_urls, spec.id)
     hist = _check_refs("reference history uuids", spec.history, history_uuids, spec.id)
     vids = _check_refs("reference videos", spec.video_urls, video_urls, spec.id)

@@ -20,7 +20,7 @@ from typing import Protocol
 from starlette.middleware import Middleware
 from starlette.routing import BaseRoute
 
-from . import pricing, registry, ui
+from . import availability, pricing, registry, ui
 from .auth import MISSING_KEY_MESSAGE, extract_api_key
 from .client import VidoGridClient, VidoGridError
 
@@ -160,26 +160,36 @@ async def get_account(ctx: Context | None = None) -> dict:
     }
 
 
-@mcp.tool(annotations=_READ_ONLY_LOCAL)
+@mcp.tool(annotations=_READ_ONLY_REMOTE)
 async def list_models(kind: Literal["image", "video", "extend"] | None = None,
                       family: str | None = None) -> dict:
-    """List available models, optionally filtered by kind (image, video, extend) or family.
+    """List the models vidogrid.ai offers right now, optionally filtered by kind (image, video, extend) or family.
 
-    Families: nano-banana, grok, gpt-image, vela, muse, veo, seedance.
-    Use describe_model for a model's exact options before generating.
+    Families: nano-banana, gpt-image, grok, muse, vela, veo, seedance, kling, flux, minimax.
+    Models marked maintenance cannot take jobs at the moment. Use describe_model for a model's exact options.
     """
-    items = [
-        {"id": m.id, "family": m.family, "kind": m.kind, "premium": m.premium, "summary": m.summary}
-        for m in registry.all_models()
-        if (kind is None or m.kind == kind) and (family is None or m.family == family)
-    ]
+    data = await availability.flags()
+    items = []
+    for m in registry.all_models():
+        if (kind is not None and m.kind != kind) or (family is not None and m.family != family):
+            continue
+        state = availability.status(m, data)
+        if state == availability.HIDDEN:
+            continue
+        item = {"id": m.id, "family": m.family, "kind": m.kind, "premium": m.premium, "summary": m.summary}
+        if state == availability.MAINTENANCE:
+            item["maintenance"] = True
+        items.append(item)
     return {"count": len(items), "models": items}
 
 
 @mcp.tool(annotations=_READ_ONLY_REMOTE)
 async def describe_model(model: str) -> dict:
     """Show one model's options (with allowed values), reference-media limits, live credit prices and notes."""
-    return await pricing.describe(registry.get_model(model))
+    spec = registry.get_model(model)
+    out = await pricing.describe(spec)
+    out["availability"] = availability.status(spec, await availability.flags())
+    return out
 
 
 @mcp.tool(annotations=_CREDIT_GENERATION)
@@ -197,6 +207,7 @@ async def generate_image(
     first if unsure what a model accepts. Returns a job uuid; poll get_generation for the image URL(s).
     """
     spec = registry.get_model(model, "image")
+    await availability.check(spec)
     endpoint, fields = registry.build_request(
         spec, prompt, options, image_urls=reference_image_urls, history_uuids=reference_history_uuids)
     return _job(await get_client(ctx).submit(endpoint, fields))
@@ -205,41 +216,48 @@ async def generate_image(
 @mcp.tool(annotations=_CREDIT_GENERATION)
 async def generate_video(
     prompt: str,
-    model: str = "veo-3.1-fast",
+    model: str = "veo-3.1-lite",
     options: dict[str, Any] | None = None,
     reference_image_urls: list[str] | None = None,
     reference_video_urls: list[str] | None = None,
+    reference_audio_urls: list[str] | None = None,
     reference_history_uuids: list[str] | None = None,
     ctx: Context | None = None,
 ) -> dict:
     """Start a video generation. COSTS CREDITS: tell the user before calling.
 
-    `options` holds model-specific settings such as duration, resolution or aspect_ratio. Limits differ
-    between models (only Omni takes reference videos), so call describe_model first if unsure. Returns a job
+    `options` holds model-specific settings such as duration, resolution or aspect_ratio. Reference limits differ
+    between models (videos: Omni, Seedance, Kling, MiniMax; audio: Seedance, MiniMax), so call describe_model first
+    if unsure. Returns a job
     uuid; poll get_generation for the video URL. Videos take 1-5+ minutes.
     """
     spec = registry.get_model(model, "video")
+    await availability.check(spec)
     endpoint, fields = registry.build_request(
         spec, prompt, options, image_urls=reference_image_urls, history_uuids=reference_history_uuids,
-        video_urls=reference_video_urls)
+        video_urls=reference_video_urls, audio_urls=reference_audio_urls)
     return _job(await get_client(ctx).submit(endpoint, fields))
 
 
 @mcp.tool(annotations=_CREDIT_GENERATION)
 async def extend_video(
-    model: Literal["veo-extend", "grok-imagine-video-1.5-extend", "grok-imagine-video-1.5-lite-extend"],
+    model: Literal["veo-extend", "grok-imagine-video-1.5-extend", "grok-imagine-video-1.5-lite-extend",
+                   "seedance-extend", "seedance-2.5-draft-upgrade"],
     video_uuid: str,
-    prompt: str,
+    prompt: str = "",
     options: dict[str, Any] | None = None,
     ctx: Context | None = None,
 ) -> dict:
     """Continue an existing video from its last frame. COSTS CREDITS: tell the user before calling.
 
     `video_uuid` is the uuid of a completed video made with the matching model: veo-extend for Veo and Omni,
-    grok-imagine-video-1.5(-lite)-extend for those Grok models. Seedance, Vela and Muse videos cannot be extended.
-    Describe what happens next in `prompt`. Returns a job uuid; poll get_generation.
+    grok-imagine-video-1.5(-lite)-extend for those Grok models, seedance-extend for Seedance (not Seedance Plus runs).
+    seedance-2.5-draft-upgrade re-renders a seedance-2.5-draft video at 1080p/4K and needs no prompt. Kling, Flux,
+    MiniMax, Vela and Muse videos cannot be extended. Describe what happens next in `prompt`. Returns a job uuid;
+    poll get_generation.
     """
     spec = registry.get_model(model, "extend")
+    await availability.check(spec)
     endpoint, fields = registry.build_request(spec, prompt, options, history_uuids=[video_uuid])
     return _job(await get_client(ctx).submit(endpoint, fields))
 

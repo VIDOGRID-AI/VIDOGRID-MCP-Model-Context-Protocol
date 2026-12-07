@@ -22,7 +22,7 @@ API_ROWS = payload(
     row("grok-imagine-video-1.5-lite", 3.0, resolution="480p", video_duration=6),  # must not leak into 1.5
     row("omni-1.2-flash", 999.0, resolution="720p", video_duration=3),  # uapi's Veo route charges WEB rows
     row("meta-ai-image", 2.0, "image"),
-    row("sd-2_lower", 999.0, service_mode="lower", resolution="720p", video_duration=5),
+    row("seedance-2-omni_pro", 999.0, resolution="720p", price_unit_ignored=1),
 )
 WEB_ROWS = payload(
     row("grok-imagine-video-1.5", 999.0, resolution="480p", video_duration=6),  # UAPI rows win when a model has them
@@ -30,7 +30,8 @@ WEB_ROWS = payload(
     row("veo-3.1", 100.0, service_mode="unstable", resolution="720p"),  # same price twice: shown once
     row("veo-3.1-fast", 4.0, resolution="720p"),  # must not leak into veo-3.1
     row("omni-1.2-flash", 9.0, resolution="720p", video_duration=3),
-    row("sd-2_lower", 6.0, service_mode="lower", resolution="720p", video_duration=5),
+    row("seedance-2-omni_pro", 20.0, "second", resolution="720p"),
+    row("seedance-2-omni_fast", 12.0, "second", resolution="720p"),  # seedance-2.0-fast's row, not seedance-2.0's
     row("nano-banana-2-lite", 3.0, "image", resolution="1K"),
 )
 
@@ -67,8 +68,9 @@ async def test_model_matching_platforms_and_names(monkeypatch):
     assert prices("veo-3.1", table) == [{"resolution": "720p", "credits": 100, "per": "video"}]
     # Veo/Omni and Seedance routes look prices up without a platform, so WEB rows apply even when UAPI rows exist.
     assert prices("omni-1.2-flash", table) == [{"resolution": "720p", "duration_s": 3, "credits": 9, "per": "video"}]
-    assert prices("sd-2", table) == [
-        {"mode": "lower", "resolution": "720p", "duration_s": 5, "credits": 6, "per": "video"}]
+    assert prices("seedance-2.0", table) == [{"mode": "pro", "resolution": "720p", "credits": 20, "per": "second"}]
+    assert prices("seedance-2.0-fast", table) == [
+        {"mode": "fast", "resolution": "720p", "credits": 12, "per": "second"}]
     assert prices("nano-banana-2-lite", table) == [{"resolution": "1K", "credits": 3, "per": "image"}]
     assert prices("muse-ai-image", table) == [{"credits": 2, "per": "image"}]  # priced as meta-ai-image
     assert prices("grok-imagine-video-1.5-lite", table)[0]["credits"] == 3

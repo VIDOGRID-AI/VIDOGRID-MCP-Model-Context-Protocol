@@ -5,9 +5,9 @@
 [![MCP](https://img.shields.io/badge/MCP-server-8A2BE2)](https://modelcontextprotocol.io)
 [![Transport](https://img.shields.io/badge/transport-stdio%20%7C%20Streamable%20HTTP-informational)](#-run--deploy)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](#deploy-with-docker)
-[![CI](https://github.com/AINNATE-IMAGENPRO/vidogrid-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/AINNATE-IMAGENPRO/vidogrid-mcp/actions/workflows/ci.yml)
+[![CI](https://github.com/VIDOGRID-AI/VIDOGRID-MCP-Model-Context-Protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/VIDOGRID-AI/VIDOGRID-MCP-Model-Context-Protocol/actions/workflows/ci.yml)
 
-**VidoGrid MCP Server** by VidoGrid. Let your AI coding assistant create images and videos with **18 models** — Veo, Omni, Grok, Seedance, Nano Banana, GPT Image, Vela, Muse and more — straight from the chat. Text-to-video, image-to-video and video extend, using your existing VidoGrid API key. 👉 <a href="https://vidogrid.ai/profile/integration/api-keys" target="_blank">Get an API key</a> · <a href="https://vidogrid.ai/pricing" target="_blank">Check Pricing</a>.
+**VidoGrid MCP Server** by VidoGrid. Let your AI coding assistant create images and videos with **close to 40 models** — Kling, Seedance 2, Veo, Omni, Grok, Nano Banana, GPT Image, Flux, MiniMax, Muse and more — straight from the chat. Text-to-video, image-to-video and video extend, using your existing VidoGrid API key. 👉 <a href="https://vidogrid.ai/profile/integration/api-keys" target="_blank">Get an API key</a> · <a href="https://vidogrid.ai/pricing" target="_blank">Check Pricing</a>.
 
 > [!NOTE]
 > Want a full editor instead? Try the [VidoGrid web app](https://vidogrid.ai) — create and edit images and videos in a clean, easy-to-use interface. Looking for the plain REST API? See the [API documentation](https://docs.vidogrid.ai).
@@ -15,10 +15,11 @@
 ## ✨ Features
 
 - **🔌 Works With Your Assistant** — Connects to Claude Code, Codex, Cursor and any MCP client, locally over stdio or hosted over Streamable HTTP.
-- **🎬 Text-to-Video & Image-to-Video** — 11 video models across Veo, Omni, Grok Imagine, Seedance, Vela and Muse, from quick drafts to cinematic clips.
-- **🖼️ Image Generation** — 7 image models: the Nano Banana family, Grok, GPT Image 2.5, Vela and Muse.
+- **🎬 Text-to-Video & Image-to-Video** — Kling 4.0 / 3.0 / 2.x and motion transfer, Seedance 2.0 / 2.5, Veo, Omni, Grok Imagine, Flux, MiniMax and Muse, from cheap drafts to 4K.
+- **🖼️ Image Generation** — The Nano Banana family, Grok, GPT Image 2 / 2.5 / 2.6 and Muse.
+- **🟢 Always In Sync** — The model list follows what vidogrid.ai offers right now: a model hidden or under maintenance on the website is hidden or refused here too.
 - **🧩 Reference Media** — Guide a generation with images, videos, audio or earlier generations. Limits are per model and the assistant can read them.
-- **⏩ Extend Video** — Continue a Veo, Omni or Grok Imagine clip from its last frame, keeping the motion, look and lighting.
+- **⏩ Extend Video** — Continue a Veo, Omni, Grok Imagine or Seedance clip from its last frame, or upgrade a Seedance 2.5 draft to 1080p/4K.
 - **🧠 Self-Describing** — `list_models` and `describe_model` tell the assistant which models exist, their options, limits and notes, so you do not have to explain them.
 - **🛡️ Checked Before You Pay** — Every request is validated against the model's rules first. Invalid options, too many references or a wrong tool are refused with a clear message before any credit is spent.
 - **🔑 Your Key, Every Request** — Over HTTP the key travels in a header, is never stored or logged, and the server never falls back to its own key. No OAuth to set up.
@@ -31,20 +32,14 @@
 ### 🚀 Quick Start
 
 1. **Get an API key** — Create one at [vidogrid.ai](https://vidogrid.ai/profile/integration/api-keys). Make a dedicated key for MCP so you can revoke it on its own.
-2. **Install** — Clone this repo and install it:
+2. **Add it to your assistant** — The easiest way is the hosted connector: add `https://mcp.vidogrid.ai/mcp` as a custom connector and sign in (no key to copy). See the [setup guide](https://vidogrid.ai/mcp/connect).
+3. **Or run it locally** — With [uv](https://docs.astral.sh/uv/) installed, for example in Claude Code:
 
    ```bash
-   python -m venv .venv
-   .venv/Scripts/python -m pip install -e ".[dev]"     # Windows; use .venv/bin/python on macOS/Linux
+   claude mcp add vidogrid -e VIDOGRID_API_KEY=your-key -- uvx --from git+https://github.com/VIDOGRID-AI/VIDOGRID-MCP-Model-Context-Protocol vidogrid-mcp
    ```
 
-3. **Add it to your assistant** — Local mode (stdio), for example in Claude Code:
-
-   ```bash
-   claude mcp add vidogrid -e VIDOGRID_API_KEY=your-key -- /abs/path/to/.venv/Scripts/python.exe -m vidogrid_mcp.server
-   ```
-
-   Hosted or shared setups should use [Streamable HTTP](#-run--deploy) instead.
+   Other clients take the same command (`uvx --from git+https://github.com/VIDOGRID-AI/VIDOGRID-MCP-Model-Context-Protocol vidogrid-mcp`) with `VIDOGRID_API_KEY` in the environment.
 4. **Ask away** — Try *"What's my VidoGrid credit balance?"* (free), then *"Make an image of a foggy street at dawn."*
 
 ### 🎬 Creating Images & Videos
@@ -57,7 +52,7 @@
 
 ### ⏩ Extend Video
 
-1. **Pick a finished video** — From a Veo, Omni or Grok Imagine generation (Seedance, Vela and Muse videos cannot be extended).
+1. **Pick a finished video** — From a Veo, Omni, Grok Imagine or Seedance generation (Kling, Flux, MiniMax, Vela and Muse videos cannot be extended, nor can Seedance runs that used Seedance Plus).
 2. **Describe what happens next** — The new clip starts from the last frame.
 3. **Extend** — Settings such as model, aspect ratio and resolution are taken from the original video. Most models do not let you change them.
 
@@ -77,7 +72,7 @@
 | `describe_model` | no | One model's options with allowed values, reference limits, and live credit prices |
 | `generate_image` | yes | Start an image job, returns a uuid |
 | `generate_video` | yes | Start a video job, returns a uuid |
-| `extend_video` | yes | Continue a Veo, Omni or Grok Imagine video from its last frame |
+| `extend_video` | yes | Continue a Veo, Omni, Grok Imagine or Seedance video, or upgrade a Seedance 2.5 draft |
 | `get_generation` | no | Check a job; returns image or video URLs when done (inline preview where supported) |
 | `upload_media` | no | Upload a reference file from a local path (stdio); returns a URL for `reference_*_urls` |
 | `get_upload` | no | Hosted servers with an upload backend only; local mode does not need it |
@@ -89,17 +84,22 @@ Model-specific settings go in `options`, for example `generate_video(model="omni
 
 | Family | Models |
 |---|---|
-| **Nano Banana** | `nano-banana-pro`, `nano-banana-2.1`, `nano-banana-2-lite` (images; also on the free trial) |
-| **GPT Image** | `gpt-image-2.5` (images, Premium) |
-| **Grok** | `grok-image` (image), `grok-imagine-video-1.5`, `grok-imagine-video-1.5-lite` (video) · extend: `grok-imagine-video-1.5-extend`, `grok-imagine-video-1.5-lite-extend` |
-| **Veo / Omni** | `veo-3.1`, `veo-3.1-fast`, `veo-3.1-lite`, `omni-1.1-flash`, `omni-1.2-flash` · extend: `veo-extend` |
-| **Seedance** | `sd-2`, `sd-2.5` |
-| **Vela** | `vela-ai-image` (image), `vela-ai-video` |
-| **Muse** | `muse-ai-image` (image), `muse-ai-video` |
+| **Nano Banana** | `nano-banana-pro`, `nano-banana-2.1`, `nano-banana-2-lite` (images) |
+| **GPT Image** | `gpt-image-2`, `gpt-image-2.5`, `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` (images) |
+| **Grok** | `grok-image` (image), `grok-imagine-video-1.5`, `grok-imagine-video-1.5-lite` · extend: `grok-imagine-video-1.5-extend`, `grok-imagine-video-1.5-lite-extend` |
+| **Kling** | `kling-video-4-0`, `kling-video-4-0-flash`, `kling-video-3-0`, `kling-video-3-0-edit`, `kling-video-2-6`, `kling-video-2-5`, `kling-video-2-1-5s`, `kling-video-2-1-10s`, motion transfer: `kling-video-motion-4`, `kling-video-motion-3`, `kling-video-motion` |
+| **Seedance** | `seedance-2.0`, `seedance-2.0-fast`, `seedance-2.0-mini`, `seedance-2.5-omni`, `seedance-2.5-flash`, `seedance-2.5-draft` · `seedance-extend`, `seedance-2.5-draft-upgrade` |
+| **Veo / Omni** | `veo-2`, `veo-3.1`, `veo-3.1-fast`, `veo-3.1-lite`, `omni-1.1-flash`, `omni-1.2-flash` · extend: `veo-extend` |
+| **Flux / MiniMax** | `flux-3`, `minimax-h3` |
+| **Muse / Vela** | `muse-ai-image`, `muse-ai-video`, `vela-ai-image`, `vela-ai-video` |
 
-Legacy request names the API still maps (`nano-banana-2`, `omni-flash`, `grok-lower`, `sd-2-lower`, ...) are not listed;
-use the names above. Models on hidden provider tabs (Kling, Minimax, Flux) and the undocumented Seedance omni/v2,
-GPT Image 2 / 2.6 and storyboard routes are not offered yet: add a `ModelSpec` when they go public.
+`list_models` shows only the ones vidogrid.ai offers right now: it reads the same public visibility flags as the website
+(cached for 5 minutes), hides models and providers switched off there, and marks models under maintenance. If the flags
+cannot be read, every model is listed and the API has the final word.
+
+Not offered: the retired `sd-2` / `sd-2.5`, `kling-video-lipsync` (no audio input in the API), Kling extend, Seedance
+draft upscale, storyboard, and legacy request names (`nano-banana-2`, `omni-flash`, ...). Seedance runs on the Seedance
+Plus provider when VidoGrid switches it on; the same model names cover both.
 
 > [!NOTE]
 > Some models need a Premium plan, and a model can be temporarily unavailable when the VidoGrid service is under maintenance or heavy load. The error message says which. `describe_model` shows each model's plan requirement and its current prices, read live from VidoGrid's public price list (cached for 5 minutes).

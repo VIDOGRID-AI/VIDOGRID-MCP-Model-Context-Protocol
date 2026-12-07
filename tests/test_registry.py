@@ -31,16 +31,17 @@ def test_every_spec_is_internally_consistent():
 
 def test_model_counts_and_families():
     models = registry.all_models()
-    assert len([m for m in models if m.kind == "image"]) == 7
-    assert len([m for m in models if m.kind == "video"]) == 11
-    assert len([m for m in models if m.kind == "extend"]) == 3
-    assert {m.family for m in models} == {"nano-banana", "grok", "gpt-image", "vela", "muse", "veo", "seedance"}
+    assert len([m for m in models if m.kind == "image"]) == 10
+    assert len([m for m in models if m.kind == "video"]) == 29
+    assert len([m for m in models if m.kind == "extend"]) == 5
+    assert {m.family for m in models} == {"nano-banana", "grok", "gpt-image", "vela", "muse", "veo", "seedance",
+                                          "kling", "flux", "minimax"}
 
 
-def test_hidden_and_legacy_models_are_not_offered():
-    # Kling, Minimax and Flux are hidden provider tabs on VidoGrid; storyboard and the old names are not public.
-    for model in ("kling-video-3-0", "minimax-h3", "flux-3", "grok-storyboard", "grok-3", "grok-lower",
-                  "nano-banana-2", "sd-2-lower", "omni-flash", "gpt-image-2", "veo-2", "seedance-2-omni"):
+def test_retired_unusable_and_legacy_models_are_not_offered():
+    # sd-2 / sd-2.5 are retired; lipsync has no audio input on uapi; storyboard, free-* and internal ids are not public.
+    for model in ("sd-2", "sd-2.5", "kling-video-lipsync", "grok-storyboard", "free-image", "free-video",
+                  "seedance-2-omni", "seedance-2-plus", "seedance-2.5-edit", "nano-banana-2", "omni-flash"):
         with pytest.raises(VidoGridError, match="Unknown model"):
             registry.get_model(model)
 
@@ -63,13 +64,28 @@ def test_unknown_option_lists_allowed():
         build("nano-banana-pro", options={"bogus": 1})
 
 
-def test_grok_image_caps_and_history_only():
-    ep, f = build("grok-image", options={"num_result": 5, "orientation": "vertical"}, history_uuids=["h"])
-    assert ep == "/imagen/grok" and "model" not in f and f["num_result"] == 5 and f["ref_history"] == ["h"]
-    with pytest.raises(VidoGridError, match="between 1 and 5"):
-        build("grok-image", options={"num_result": 6})
+def test_grok_image_uses_v2_with_history_refs():
+    ep, f = build("grok-image", options={"num_result": 6, "orientation": "vertical", "resolution": "2k"},
+                  history_uuids=["h1", "h2"])
+    assert ep == "/uapi/v2/imagen/grok" and "model" not in f and f["num_result"] == 6 and f["resolution"] == "2k"
+    assert f["ref_images"] == ["h1", "h2"]
+    with pytest.raises(VidoGridError, match="between 1 and 6"):
+        build("grok-image", options={"num_result": 7})
     with pytest.raises(VidoGridError, match="does not support reference images"):
         build("grok-image", image_urls=["u"])
+
+
+def test_gpt_image_2_and_26():
+    ep, f = build("gpt-image-2", options={"mode": "high", "resolution": "4K"}, history_uuids=["h"])
+    assert ep == "/imagen/gpt-image-2" and f["mode"] == "high" and f["ref_history"] == ["h"]
+    assert registry.get_model("gpt-image-2").price_platform == "web"
+    for m in ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst"):
+        ep, f = build(m, options={"mode": "max", "resolution": "12K"})
+        assert ep == f"/imagen/{m}" and f["mode"] == "max"
+        spec = registry.get_model(m)
+        assert not spec.premium and spec.price_platform == "api"
+    with pytest.raises(VidoGridError, match="mode"):
+        build("gpt-image-2", options={"mode": "max"})
 
 
 def test_gpt_image_25():
@@ -128,23 +144,33 @@ def test_wrong_kind_points_to_right_tool():
         registry.get_model("nope")
 
 
-def test_grok_video_refs_and_durations():
+def test_grok_video_v2_frames_and_ingredients():
+    # Frame mode (the default): 1-2 images go to first_frame / last_frame, as URLs or generated-image uuids.
     ep, f = build("grok-imagine-video-1.5", options={"duration": 7}, image_urls=["u1", "u2"])
-    assert ep == "/video-gen/grok-imagine-video-1.5" and "model" not in f and f["file_urls"] == ["u1", "u2"]
-    with pytest.raises(VidoGridError, match="at most 5"):
-        build("grok-imagine-video-1.5", image_urls=[f"u{i}" for i in range(6)])
-    with pytest.raises(VidoGridError, match="either"):
-        build("grok-imagine-video-1.5", image_urls=["u"], history_uuids=["h"])
+    assert ep == "/uapi/v2/video-gen/grok-imagine-video-1.5" and "model" not in f
+    assert f["image_mode"] == "frame" and f["first_frame"] == "u1" and f["last_frame"] == "u2" and "file_urls" not in f
     _, f = build("grok-imagine-video-1.5", history_uuids=["img-uuid"])
-    assert f["ref_images"] == ["img-uuid"]
+    assert f["first_frame"] == "img-uuid"
+    with pytest.raises(VidoGridError, match="ingredient"):
+        build("grok-imagine-video-1.5", image_urls=["u1", "u2", "u3"])
+    # Ingredient mode: URLs (file_urls) or generated-image uuids (ref_images), not both.
+    _, f = build("grok-imagine-video-1.5", options={"image_mode": "ingredient"}, image_urls=["u1", "u2", "u3"])
+    assert f["file_urls"] == ["u1", "u2", "u3"] and "first_frame" not in f
+    with pytest.raises(VidoGridError, match="at most 5"):
+        build("grok-imagine-video-1.5", options={"image_mode": "ingredient"}, image_urls=[f"u{i}" for i in range(6)])
+    with pytest.raises(VidoGridError, match="either"):
+        build("grok-imagine-video-1.5", options={"image_mode": "ingredient"}, image_urls=["u"], history_uuids=["h"])
     with pytest.raises(VidoGridError, match="duration"):
         build("grok-imagine-video-1.5", options={"duration": 12})
+    with pytest.raises(VidoGridError, match="aspect_ratio"):
+        build("grok-imagine-video-1.5", options={"aspect_ratio": "16:9"})  # backend rejects ratios here
+    # Lite stays on v1.
+    ep, _ = build("grok-imagine-video-1.5-lite", image_urls=["u"])
+    assert ep == "/video-gen/grok-imagine-video-1.5-lite"
     with pytest.raises(VidoGridError, match="duration"):
         build("grok-imagine-video-1.5-lite", options={"duration": 8})
     with pytest.raises(VidoGridError, match="at most 1"):
         build("grok-imagine-video-1.5-lite", image_urls=["u1", "u2"])
-    with pytest.raises(VidoGridError, match="aspect_ratio"):
-        build("grok-imagine-video-1.5", options={"aspect_ratio": "16:9"})  # backend rejects ratios here
 
 
 def test_bool_and_int_coercion():
@@ -152,17 +178,65 @@ def test_bool_and_int_coercion():
     assert f["skip_audio"] is True and f["duration"] == 10
 
 
-def test_seedance_always_sends_mode_and_duration():
-    # The backend's own defaults (mode=fast, duration=4) are invalid for sd-2 / sd-2.5.
-    _, f = build("sd-2")
-    assert f["model"] == "sd-2" and f["mode"] == "lower" and f["duration"] == 5
-    assert build("sd-2.5", options={"duration": 30})[1]["duration"] == 30
-    with pytest.raises(VidoGridError, match="duration"):
-        build("sd-2", options={"duration": 30})
+def test_seedance_v2_omni_and_frames():
+    ep, f = build("seedance-2.0", image_urls=["i1", "i2"], video_urls=["v"], audio_urls=["a"])
+    assert ep == "/video-gen/seedance-v2" and f["model"] == "seedance-2.0" and f["mode"] == "omni"
+    assert f["reference_images"] == ["i1", "i2"] and f["reference_videos"] == ["v"] and f["reference_audios"] == ["a"]
+    _, f = build("seedance-2.0-fast", options={"mode": "frames"}, image_urls=["start", "end"])
+    assert f["start_frame"] == "start" and f["last_frame"] == "end" and "reference_images" not in f
+    with pytest.raises(VidoGridError, match="frames mode"):
+        build("seedance-2.0", options={"mode": "frames"}, image_urls=["a"], video_urls=["v"])
+    with pytest.raises(VidoGridError, match="URLs"):
+        build("seedance-2.0", options={"mode": "frames"}, history_uuids=["h"])
+    # Models without a mode must not send one; draft must send 480p (the backend default 720p is invalid).
+    _, f = build("seedance-2.5-draft")
+    assert "mode" not in f and f["resolution"] == "480p"
+    with pytest.raises(VidoGridError, match="Allowed options"):
+        build("seedance-2.0-mini", options={"mode": "omni"})
+    with pytest.raises(VidoGridError, match="between 4 and 15"):
+        build("seedance-2.0", options={"duration": 20})
+    assert build("seedance-2.5-omni", options={"duration": 30, "speed": "svip"})[1]["speed"] == "svip"
+    with pytest.raises(VidoGridError, match="at most 4000"):
+        build("seedance-2.0", prompt="x" * 4001)
+    with pytest.raises(VidoGridError, match="at most 12 references"):
+        build("seedance-2.0", image_urls=["i"] * 9, video_urls=["v"] * 3, audio_urls=["a"])
+
+
+def test_seedance_draft_upgrade_needs_no_prompt():
+    ep, f = build("seedance-2.5-draft-upgrade", prompt="", options={"resolution": "4k"}, history_uuids=["d1"])
+    assert ep == "/video-gen/seedance/upgrade-draft" and f == {"resolution": "4k", "ref_history": ["d1"]}
+
+
+def test_kling_models():
+    ep, f = build("kling-video-4-0", options={"duration": 30, "mode_image": "ingredient"}, image_urls=["i"] * 10,
+                  video_urls=["v1", "v2"])
+    assert ep == "/video-gen/kling" and f["model"] == "kling-video-4-0" and f["mode"] == "720p"
+    assert len(f["ref_images"]) == 10 and f["ref_videos"] == ["v1", "v2"]
+    assert build("kling-video-3-0")[1]["mode"] == "standard_720"  # plain mode values misroute 3.0
+    assert build("kling-video-2-1-10s")[1]["duration"] == 10
+    with pytest.raises(VidoGridError, match="mode"):
+        build("kling-video-4-0-flash", options={"mode": "1080p"})
+    with pytest.raises(VidoGridError, match="requires at least 1 reference videos"):
+        build("kling-video-motion-4", image_urls=["subject"])
+    with pytest.raises(VidoGridError, match="requires at least 1 reference images"):
+        build("kling-video-motion-3", video_urls=["motion"])
+    with pytest.raises(VidoGridError, match="Allowed options"):
+        build("kling-video-motion", options={"duration": 5})  # length follows the reference video
+    with pytest.raises(VidoGridError, match="requires at least 1 reference videos"):
+        build("kling-video-3-0-edit")
     with pytest.raises(VidoGridError, match="does not support reference videos"):
-        build("sd-2", video_urls=["v"])
-    with pytest.raises(VidoGridError, match="at most 4"):
-        build("sd-2.5", image_urls=["i"] * 5)
+        build("kling-video-2-6", video_urls=["v"])
+
+
+def test_flux_minimax_and_veo2_always_send_what_the_backend_needs():
+    _, f = build("flux-3")
+    assert f["model"] == "flux-3" and f["mode"] == "vip" and f["duration"] == 5
+    with pytest.raises(VidoGridError, match="does not support reference videos"):
+        build("flux-3", video_urls=["v"])
+    _, f = build("minimax-h3", image_urls=["i"], video_urls=["v"], audio_urls=["a"])
+    assert f["mode"] == "standard" and f["ref_audios"] == ["a"]
+    ep, f = build("veo-2", options={"duration": 6})
+    assert ep == "/video-gen/veo" and f["model"] == "veo-2"
 
 
 def test_vela_and_muse_video():
@@ -183,7 +257,8 @@ def test_registry_ships_no_price_numbers():
 
 
 def test_routes_without_platform_are_priced_from_web_rows():
-    for model in ("nano-banana-pro", "veo-3.1", "omni-1.2-flash", "veo-extend", "sd-2"):
+    for model in ("nano-banana-pro", "veo-3.1", "omni-1.2-flash", "veo-extend", "seedance-2.0", "kling-video-4-0",
+                  "flux-3", "minimax-h3", "gpt-image-2"):
         assert registry.get_model(model).price_platform == "web", model
     for model in ("grok-image", "grok-imagine-video-1.5", "vela-ai-video", "muse-ai-video"):
         assert registry.get_model(model).price_platform is None, model
@@ -191,22 +266,33 @@ def test_routes_without_platform_are_priced_from_web_rows():
 
 async def test_list_and_describe_tools():
     out = await server.list_models(kind="video", family="veo")
-    assert out["count"] == 5 and all(m["family"] == "veo" for m in out["models"])
+    assert out["count"] == 6 and all(m["family"] == "veo" for m in out["models"])
     out = await server.list_models(kind="extend")
     assert {m["id"] for m in out["models"]} == {
-        "veo-extend", "grok-imagine-video-1.5-extend", "grok-imagine-video-1.5-lite-extend"}
+        "veo-extend", "grok-imagine-video-1.5-extend", "grok-imagine-video-1.5-lite-extend", "seedance-extend",
+        "seedance-2.5-draft-upgrade"}
     d = await server.describe_model("omni-1.2-flash")
     assert d["options"]["duration"]["range"] == [3, 15]
 
 
 @respx.mock
 async def test_generate_video_sends_form_to_right_endpoint():
-    route = respx.post(f"{BASE}/video-gen/seedance").mock(return_value=httpx.Response(
-        200, json={"uuid": "u1", "model_name": "sd-2", "estimated_credit": 6}))
-    out = await server.generate_video("a dog surfing", model="sd-2", options={"duration": 5})
+    route = respx.post(f"{BASE}/video-gen/seedance-v2").mock(return_value=httpx.Response(
+        200, json={"uuid": "u1", "model_name": "seedance-2.0", "estimated_credit": 60}))
+    out = await server.generate_video("a dog surfing", model="seedance-2.0", options={"duration": 5},
+                                      reference_audio_urls=["https://x/a.mp3"])
     body = route.calls[0].request.content.decode()
-    assert "model=sd-2" in body and "duration=5" in body and "mode=lower" in body
-    assert out["uuid"] == "u1" and out["estimated_credit"] == 6
+    assert "model=seedance-2.0" in body and "duration=5" in body and "mode=omni" in body
+    assert "reference_audios=https%3A%2F%2Fx%2Fa.mp3" in body
+    assert out["uuid"] == "u1" and out["estimated_credit"] == 60
+
+
+@respx.mock
+async def test_v2_endpoints_are_called_under_uapi_v2():
+    route = respx.post("https://api.vidogrid.ai/uapi/v2/imagen/grok").mock(
+        return_value=httpx.Response(200, json={"uuid": "g1"}))
+    await server.generate_image("a fox", model="grok-image", reference_history_uuids=["h"])
+    assert route.called
 
 
 @respx.mock

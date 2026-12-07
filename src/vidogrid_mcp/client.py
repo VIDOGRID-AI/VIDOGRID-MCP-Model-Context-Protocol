@@ -125,8 +125,11 @@ class VidoGridClient:
                 f"No API key configured. Create one at {CREATE_KEY_URL} and set VIDOGRID_API_KEY "
                 "(stdio) or send it in the x-api-key header (HTTP)."
             )
+        # Registry endpoints are relative to /uapi/v1; the few /uapi/v2 routes are given in full.
+        if not path.startswith("/uapi/"):
+            path = "/uapi/v1" + path
         async with httpx.AsyncClient(
-            base_url=f"{self.base_url}/uapi/v1",
+            base_url=self.base_url,
             headers={"x-api-key": self.api_key, "Accept": "application/json", "User-Agent": USER_AGENT},
             transport=self._transport,
             timeout=self._timeout,
