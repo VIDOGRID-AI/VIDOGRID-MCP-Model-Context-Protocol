@@ -122,3 +122,19 @@ async def test_rate_limit_mentions_retry_after():
 
 def test_storyboard_tool_is_gone():
     assert not hasattr(server, "generate_storyboard")
+
+
+@pytest.mark.parametrize("history, used, estimated", [
+    # Running: used_credit is still 0, so only the locked estimate is shown.
+    ({"status": 0, "used_credit": 0, "estimated_credit": 3}, None, 3),
+    # Completed: the final charge.
+    ({"status": 2, "used_credit": 3, "estimated_credit": 3}, 3, None),
+    # Failed: refunded, so 0 whatever the record says.
+    ({"status": 3, "used_credit": 0, "estimated_credit": 3, "error_code": "X"}, 0, None),
+    # Older backend without estimated_credit: nothing rather than a misleading 0.
+    ({"status": 0, "used_credit": 0}, None, None),
+])
+def test_summarize_credits(history, used, estimated):
+    out = server._summarize(history)
+    assert out["credits_used"] == used
+    assert out.get("credits_estimated") == estimated
