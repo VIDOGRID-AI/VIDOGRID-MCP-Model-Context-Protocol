@@ -132,10 +132,14 @@ def _summarize(h: dict) -> dict:
         "progress_percent": h.get("status_percentage"),
         "done": done,
         "failed": failed,
-        "credits_used": h.get("used_credit"),
+        # Final charge, known only once the job ends: a failed job is refunded, so 0. While it runs, the credits
+        # locked for it are credits_estimated (used_credit is still 0 then and would read as "free").
+        "credits_used": 0 if failed else h.get("used_credit") if done else None,
         "created_at": h.get("created_at"),
         "expires_at": h.get("expired_at"),
     }
+    if not done and not failed and h.get("estimated_credit") is not None:
+        out["credits_estimated"] = h["estimated_credit"]
     if failed:
         out["error"] = h.get("error_message") or h.get("error_code")
     if done:
@@ -352,7 +356,8 @@ async def list_generations(
         "total": resp.get("total"),
         "items": [
             {k: v for k, v in _summarize(h).items() if k in
-             ("uuid", "type", "model", "prompt", "status", "done", "failed", "credits_used", "created_at")}
+             ("uuid", "type", "model", "prompt", "status", "done", "failed", "credits_used", "credits_estimated",
+              "created_at")}
             for h in resp.get("result") or []
         ],
     }
