@@ -84,12 +84,12 @@ Model-specific settings go in `options`, for example `generate_video(model="omni
 
 | Family | Models |
 |---|---|
-| **Nano Banana** | `nano-banana-pro`, `nano-banana-2.1`, `nano-banana-2-lite` (images) |
+| **Nano Banana** | `nano-banana-2.1` (default), `nano-banana-3` (up to 8K), `nano-banana-2-lite` (images) |
 | **GPT Image** | `gpt-image-2`, `gpt-image-2.5`, `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` (images) |
 | **Grok** | `grok-image` (image), `grok-imagine-video-1.5`, `grok-imagine-video-1.5-lite` · extend: `grok-imagine-video-1.5-extend`, `grok-imagine-video-1.5-lite-extend` |
 | **Kling** | `kling-video-4-0`, `kling-video-4-0-flash`, `kling-video-3-0`, `kling-video-3-0-edit`, `kling-video-2-6`, `kling-video-2-5`, `kling-video-2-1-5s`, `kling-video-2-1-10s`, motion transfer: `kling-video-motion-4`, `kling-video-motion-3`, `kling-video-motion` |
 | **Seedance** | `seedance-2.0`, `seedance-2.0-fast`, `seedance-2.0-mini`, `seedance-2.5-omni`, `seedance-2.5-flash`, `seedance-2.5-draft` · `seedance-extend`, `seedance-2.5-draft-upgrade` |
-| **Veo / Omni** | `veo-2`, `veo-3.1`, `veo-3.1-fast`, `veo-3.1-lite`, `omni-1.1-flash`, `omni-1.2-flash` · extend: `veo-extend` |
+| **Veo / Omni** | `veo-3.1-lite` (default), `omni-1.2-flash` · extend: `veo-extend` |
 | **Flux / MiniMax** | `flux-3`, `minimax-h3` |
 | **Muse / Vela** | `muse-ai-image`, `muse-ai-video`, `vela-ai-image`, `vela-ai-video` |
 
@@ -98,8 +98,10 @@ Model-specific settings go in `options`, for example `generate_video(model="omni
 cannot be read, every model is listed and the API has the final word.
 
 Not offered: the retired `sd-2` / `sd-2.5`, `kling-video-lipsync` (no audio input in the API), Kling extend, Seedance
-draft upscale, storyboard, and legacy request names (`nano-banana-2`, `omni-flash`, ...). Seedance runs on the Seedance
+draft upscale, storyboard, and legacy request names (`omni-flash`, ...). Seedance runs on the Seedance
 Plus provider when VidoGrid switches it on; the same model names cover both.
+
+Older Google models (`nano-banana-pro`, `nano-banana-2`, `veo-3.1`, `veo-3.1-fast`, `veo-2`, `omni-1.1-flash`) are no longer offered: the API refuses them with `MODEL_NOT_SUPPORTED_BY_GOOGLE`.
 
 > [!NOTE]
 > Some models need a Premium plan, and a model can be temporarily unavailable when the VidoGrid service is under maintenance or heavy load. The error message says which. `describe_model` shows each model's plan requirement and its current prices, read live from VidoGrid's public price list (cached for 5 minutes).

@@ -195,7 +195,7 @@ async def describe_model(model: str) -> dict:
 @mcp.tool(annotations=_CREDIT_GENERATION)
 async def generate_image(
     prompt: str,
-    model: str = "nano-banana-pro",
+    model: str = "nano-banana-2.1",
     options: dict[str, Any] | None = None,
     reference_image_urls: list[str] | None = None,
     reference_history_uuids: list[str] | None = None,
@@ -250,8 +250,9 @@ async def extend_video(
 ) -> dict:
     """Continue an existing video from its last frame. COSTS CREDITS: tell the user before calling.
 
-    `video_uuid` is the uuid of a completed video made with the matching model: veo-extend for Veo and Omni,
-    grok-imagine-video-1.5(-lite)-extend for those Grok models, seedance-extend for Seedance (not Seedance Plus runs).
+    `video_uuid` is the uuid of a completed video made with the matching model: veo-extend for
+    veo-3.1-lite and omni-1.2-flash, grok-imagine-video-1.5(-lite)-extend for those Grok models, seedance-extend
+    for Seedance (not Seedance Plus runs).
     seedance-2.5-draft-upgrade re-renders a seedance-2.5-draft video at 1080p/4K and needs no prompt. Kling, Flux,
     MiniMax, Vela and Muse videos cannot be extended. Describe what happens next in `prompt`. Returns a job uuid;
     poll get_generation.

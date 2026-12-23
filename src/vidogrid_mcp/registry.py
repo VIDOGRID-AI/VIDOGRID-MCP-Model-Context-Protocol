@@ -8,6 +8,7 @@ truth, and a false local rejection is worse than a clear backend error.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -87,6 +88,9 @@ class ModelSpec:
     # them (e.g. Seedance speed tiers map to backend modes).
     price_modes: tuple[str, ...] | None = None
 
+    # Rules that span several fields: called with (spec, form fields, image URLs, video URLs); may fill in a field.
+    check: Callable[[ModelSpec, dict[str, Any], list[str], list[str]], None] | None = None
+
     def describe(self) -> dict:
         refs: dict[str, Any] = {}
         for label, r in (("reference_image_urls", self.image_urls), ("reference_history_uuids", self.history),
@@ -119,16 +123,19 @@ def _add(spec: ModelSpec) -> None:
 
 
 # ---------------------------------------------------------------- images: nano banana (/generate_image)
-# Legacy names (nano-banana-2 -> nano-banana-2.1, imagen-pro -> nano-banana-pro) are mapped by the backend but not
-# offered here: list_models should show one id per model.
-for _m, _s in (("nano-banana-pro", "Highest quality Nano Banana."),
-               ("nano-banana-2.1", "Nano Banana 2.1, balanced quality and price."),
-               ("nano-banana-2-lite", "Cheapest, fastest Nano Banana.")):
+# Google serves only these three now; every other id (nano-banana-pro, nano-banana-2, imagen-pro...) gets
+# 400 MODEL_NOT_SUPPORTED_BY_GOOGLE.
+for _m, _s, _res in (
+    ("nano-banana-2.1", "Nano Banana 2.1, balanced quality and price.", ("1K", "2K", "4K")),
+    ("nano-banana-3", "Nano Banana 3, the newest, and the only one with 8K output.", ("1K", "2K", "4K", "8K")),
+    ("nano-banana-2-lite", "Nano Banana 2 Lite, the fastest.", ("1K", "2K", "4K")),
+):
     _add(ModelSpec(
         id=_m, family="nano-banana", kind="image", endpoint="/generate_image", send_model=_m, summary=_s,
         params={
             "aspect_ratio": P("str", choices=("1:1", "16:9", "9:16", "4:3", "3:4"), default="1:1"),
-            "resolution": P("str", choices=("1K", "2K", "4K"), default="1K"),
+            "resolution": P("str", "8K is slower and about 14MB per image." if "8K" in _res else "", choices=_res,
+                            default="1K"),
             "output_format": P("str", choices=("png", "jpeg"), default="png"),
         },
         # Up to 5 reference image URLs (file_urls), and previous image generations as `ref_histories`.
@@ -213,21 +220,29 @@ _add(ModelSpec(
 ))
 
 # ---------------------------------------------------------------- video: Veo / Omni (/video-gen/veo)
-_VEO_NOTE = ("mode_image: frame = start/end frame images in order (1-2); ingredient = style/content images (1-3). "
-             "Reference images: JPEG/PNG/WebP/HEIC/AVIF, 20MB each.")
-_VEO_DUR = P("int", choices=(4, 6, 8))
-for _m, _s, _dur, _modes, _vid, _price in (
-    ("veo-3.1", "Veo 3.1, highest quality, with audio.", _VEO_DUR, ("frame", "ingredient"), False,
-     "Flat price per video, by resolution."),
-    ("veo-3.1-fast", "Veo 3.1 Fast, quicker turnaround.", _VEO_DUR, ("frame", "ingredient"), False,
-     "Flat price per video, by resolution."),
-    ("veo-3.1-lite", "Veo 3.1 Lite, the cheapest Veo.", _VEO_DUR, ("frame", "ingredient"), False,
-     "Flat price per video, by resolution."),
-    ("omni-1.1-flash", "Omni 1.1 Flash: up to 10s, or video editing with a reference video.",
-     P("int", choices=(4, 6, 8, 10)), ("ingredient",), True, "Price by duration."),
-    ("omni-1.2-flash", "Omni 1.2 Flash: 3-15s, start/end frames, references and video editing.",
-     P("int", "Seconds; at most 10 when both a start and an end frame are given.", min=3, max=15),
-     ("frame", "ingredient"), True, "Price by duration."),
+# Google serves only these two now; every other Veo/Omni id gets 400 MODEL_NOT_SUPPORTED_BY_GOOGLE.
+def _check_veo(spec: ModelSpec, fields: dict[str, Any], images: list[str], videos: list[str]) -> None:
+    """Rules across fields that the backend does not check on submit, so the job would only fail later."""
+    if videos:
+        if fields.setdefault("mode_image", "ingredient") != "ingredient":
+            raise VidoGridError(f"{spec.id}: a reference video needs mode_image='ingredient'.")
+    elif fields.get("mode_image", "frame") == "frame":
+        if len(images) > 2:
+            raise VidoGridError(f"{spec.id} in frame mode takes at most 2 images (start frame, end frame). "
+                                "For 3 images use mode_image='ingredient'.")
+        if len(images) == 2 and fields.get("duration", 0) > 10:
+            raise VidoGridError(f"{spec.id}: duration can be at most 10 seconds with both a start and an end frame.")
+
+
+for _m, _s, _dur, _vid, _price, _note in (
+    ("veo-3.1-lite", "Veo 3.1 Lite: 4, 6 or 8s with synchronized audio, start/end frames or reference images.",
+     P("int", "Seconds.", choices=(4, 6, 8), default=8), None,
+     "Flat price per video, by resolution; higher with reference images than from text alone.", ""),
+    ("omni-1.2-flash", "Omni 1.2 Flash: any length from 3 to 15s, start/end frames, reference images, or editing a video.",
+     P("int", "Seconds; at most 10 when both a start and an end frame are given.", min=3, max=15, default=8),
+     Refs("ref_videos", 1), "Price by duration; editing a video has its own flat price.",
+     " One reference video (MP4/WebM/MOV, max 50MB and 30s) is edited to follow the prompt: ingredient mode only, and "
+     "the result keeps that video's length, up to 15s. 1080p is upscaled from 720p."),
 ):
     _add(ModelSpec(
         id=_m, family="veo", kind="video", endpoint="/video-gen/veo", send_model=_m, summary=_s,
@@ -235,30 +250,20 @@ for _m, _s, _dur, _modes, _vid, _price in (
             "resolution": P("str", choices=("720p", "1080p"), default="720p"),
             "duration": _dur,
             "aspect_ratio": P("str", choices=("16:9", "9:16"), default="16:9"),
-            "mode_image": P("str", "How reference images are used.", choices=_modes, default=_modes[0]),
+            "mode_image": P("str", "frame = start/end frame images (1-2); ingredient = style/content images (1-3).",
+                            choices=("frame", "ingredient"), default="frame"),
         },
-        image_urls=Refs("ref_images", 3),
-        video_urls=Refs("ref_videos") if _vid else None,
+        image_urls=Refs("ref_images", 3), video_urls=_vid, check=_check_veo,
         pricing=_price,
         price_platform="web",
-        notes=_VEO_NOTE + (" Reference videos (MP4/WebM/MOV, max 50MB and 30s) work in ingredient mode only."
-                           if _vid else ""),
+        notes="In frame mode, send images in order: start frame first, end frame second. Reference images: "
+              "JPEG/PNG/WebP/HEIC/AVIF, 20MB each." + _note,
     ))
 _add(ModelSpec(
-    id="veo-2", family="veo", kind="video", endpoint="/video-gen/veo", send_model="veo-2",
-    summary="Veo 2: the lowest-cost Veo, 4-8s at 720p/1080p.",
-    params={
-        "resolution": P("str", choices=("720p", "1080p"), default="720p"),
-        "duration": _VEO_DUR,
-        "aspect_ratio": P("str", choices=("16:9", "9:16"), default="16:9"),
-        "mode_image": P("str", "How reference images are used.", choices=("frame", "ingredient"), default="frame"),
-    },
-    image_urls=Refs("ref_images", 3), price_platform="web",
-    pricing="Flat price per video.", notes="Paid plans only. " + _VEO_NOTE,
-))
-_add(ModelSpec(
     id="veo-extend", family="veo", kind="extend", endpoint="/video-extend/veo",
-    summary="Continue a Veo or Omni video from its last frame. Model, aspect ratio and resolution are inherited.",
+    summary="Continue a veo-3.1-lite or omni-1.2-flash video from its last frame. Model, aspect ratio and "
+            "resolution are inherited.",
+    notes="Videos made with any other Veo or Omni model can no longer be extended.",
     history=Refs("ref_history", 1, min=1),
     pricing="Charged the original video's model price (call describe_model on that model).", price_platform="web",
 ))
@@ -618,4 +623,6 @@ def build_request(
                        (spec.audio_urls, auds)):
         if refs and vals:
             fields.setdefault(refs.field, []).extend(vals)
+    if spec.check:
+        spec.check(spec, fields, imgs, vids)
     return spec.endpoint, fields

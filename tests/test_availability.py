@@ -18,7 +18,7 @@ LIVE = {
     "models": {
         "veo-3.1-lite": model("veo"),
         "omni-1.2-flash": model("veo", maintenance=True),
-        "veo-3.1": model("veo", visible=False),
+        "kling-video-3-0": model("kling", visible=False),
         "grok-imagine-video-1.5": model("grok"),
         "muse-ai-image": model("muse", media="image"),
     },
@@ -40,11 +40,11 @@ def state(model_id, data=LIVE):
 
 def test_status_reads_model_and_provider_flags():
     assert state("veo-3.1-lite") == availability.AVAILABLE
-    assert state("veo-3.1") == availability.HIDDEN
+    assert state("kling-video-3-0") == availability.HIDDEN
     assert state("omni-1.2-flash") == availability.MAINTENANCE
     assert state("muse-ai-image") == availability.HIDDEN  # provider hidden hides its models
-    assert state("nano-banana-pro") == availability.AVAILABLE  # not listed: fail open
-    assert state("veo-3.1", None) == availability.AVAILABLE  # flags unreadable: fail open
+    assert state("nano-banana-2.1") == availability.AVAILABLE  # not listed: fail open
+    assert state("kling-video-3-0", None) == availability.AVAILABLE  # flags unreadable: fail open
 
 
 def test_extend_follows_the_model_it_continues():
@@ -56,7 +56,7 @@ def test_extend_follows_the_model_it_continues():
 async def test_list_models_hides_and_marks_maintenance(monkeypatch):
     route = mock_flags(monkeypatch)
     ids = {m["id"]: m for m in (await server.list_models())["models"]}
-    assert "veo-3.1" not in ids and "muse-ai-image" not in ids
+    assert "kling-video-3-0" not in ids and "muse-ai-image" not in ids
     assert ids["omni-1.2-flash"]["maintenance"] is True
     assert "maintenance" not in ids["veo-3.1-lite"]
     await server.list_models(kind="video")
@@ -68,7 +68,7 @@ async def test_generate_refuses_hidden_and_maintenance_before_submitting(monkeyp
     mock_flags(monkeypatch)
     submit = respx.post(url__startswith="https://api.vidogrid.ai/uapi/")
     with pytest.raises(VidoGridError, match="not offered"):
-        await server.generate_video("a cat", model="veo-3.1")
+        await server.generate_video("a cat", model="kling-video-3-0")
     with pytest.raises(VidoGridError, match="maintenance"):
         await server.generate_video("a cat", model="omni-1.2-flash")
     assert not submit.called

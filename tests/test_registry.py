@@ -32,7 +32,7 @@ def test_every_spec_is_internally_consistent():
 def test_model_counts_and_families():
     models = registry.all_models()
     assert len([m for m in models if m.kind == "image"]) == 10
-    assert len([m for m in models if m.kind == "video"]) == 29
+    assert len([m for m in models if m.kind == "video"]) == 25
     assert len([m for m in models if m.kind == "extend"]) == 5
     assert {m.family for m in models} == {"nano-banana", "grok", "gpt-image", "vela", "muse", "veo", "seedance",
                                           "kling", "flux", "minimax"}
@@ -54,14 +54,14 @@ def test_nano_banana_request():
     # The backend reads previous generations from `ref_histories`; `ref_history` would be dropped silently.
     assert f["file_urls"] == ["u1"] and f["ref_histories"] == ["h1"] and "ref_history" not in f
     with pytest.raises(VidoGridError, match="at most 5"):
-        build("nano-banana-pro", image_urls=[f"u{i}" for i in range(6)])
+        build("nano-banana-2.1", image_urls=[f"u{i}" for i in range(6)])
     with pytest.raises(VidoGridError, match="style"):
-        build("nano-banana-pro", options={"style": "Anime General"})  # SnapGen-only option
+        build("nano-banana-2.1", options={"style": "Anime General"})  # SnapGen-only option
 
 
 def test_unknown_option_lists_allowed():
     with pytest.raises(VidoGridError, match="Allowed options"):
-        build("nano-banana-pro", options={"bogus": 1})
+        build("nano-banana-2.1", options={"bogus": 1})
 
 
 def test_grok_image_uses_v2_with_history_refs():
@@ -116,28 +116,18 @@ def test_muse_image_endpoint_and_price_name():
 
 
 def test_veo_request():
-    ep, f = build("veo-3.1-fast", options={"duration": 4, "resolution": "1080p"}, image_urls=["https://x/a.png"])
+    ep, f = build("veo-3.1-lite", options={"duration": 4, "resolution": "1080p"}, image_urls=["https://x/a.png"])
     assert ep == "/video-gen/veo"
-    assert f["model"] == "veo-3.1-fast" and f["duration"] == 4 and f["ref_images"] == ["https://x/a.png"]
+    assert f["model"] == "veo-3.1-lite" and f["duration"] == 4 and f["ref_images"] == ["https://x/a.png"]
     with pytest.raises(VidoGridError, match="duration"):
-        build("veo-3.1", options={"duration": 10})
+        build("veo-3.1-lite", options={"duration": 10})
     with pytest.raises(VidoGridError, match="does not support reference videos"):
-        build("veo-3.1", video_urls=["v"])
-
-
-def test_omni_models():
-    _, f = build("omni-1.2-flash", options={"duration": 15, "mode_image": "ingredient"}, video_urls=["v"])
-    assert f["model"] == "omni-1.2-flash" and f["duration"] == 15 and f["ref_videos"] == ["v"]
-    with pytest.raises(VidoGridError, match="between 3 and 15"):
-        build("omni-1.2-flash", options={"duration": 16})
-    assert build("omni-1.1-flash", options={"duration": 10})[1]["duration"] == 10
-    with pytest.raises(VidoGridError, match="mode_image"):
-        build("omni-1.1-flash", options={"mode_image": "frame"})  # Omni 1.1 is ingredient only
+        build("veo-3.1-lite", video_urls=["v"])
 
 
 def test_wrong_kind_points_to_right_tool():
     with pytest.raises(VidoGridError, match="generate_video"):
-        registry.get_model("veo-3.1", "image")
+        registry.get_model("veo-3.1-lite", "image")
     with pytest.raises(VidoGridError, match="extend_video"):
         registry.get_model("veo-extend", "video")
     with pytest.raises(VidoGridError, match="Unknown model"):
@@ -228,15 +218,13 @@ def test_kling_models():
         build("kling-video-2-6", video_urls=["v"])
 
 
-def test_flux_minimax_and_veo2_always_send_what_the_backend_needs():
+def test_flux_and_minimax_always_send_what_the_backend_needs():
     _, f = build("flux-3")
     assert f["model"] == "flux-3" and f["mode"] == "vip" and f["duration"] == 5
     with pytest.raises(VidoGridError, match="does not support reference videos"):
         build("flux-3", video_urls=["v"])
     _, f = build("minimax-h3", image_urls=["i"], video_urls=["v"], audio_urls=["a"])
     assert f["mode"] == "standard" and f["ref_audios"] == ["a"]
-    ep, f = build("veo-2", options={"duration": 6})
-    assert ep == "/video-gen/veo" and f["model"] == "veo-2"
 
 
 def test_vela_and_muse_video():
@@ -257,7 +245,7 @@ def test_registry_ships_no_price_numbers():
 
 
 def test_routes_without_platform_are_priced_from_web_rows():
-    for model in ("nano-banana-pro", "veo-3.1", "omni-1.2-flash", "veo-extend", "seedance-2.0", "kling-video-4-0",
+    for model in ("nano-banana-2.1", "veo-3.1-lite", "omni-1.2-flash", "veo-extend", "seedance-2.0", "kling-video-4-0",
                   "flux-3", "minimax-h3", "gpt-image-2"):
         assert registry.get_model(model).price_platform == "web", model
     for model in ("grok-image", "grok-imagine-video-1.5", "vela-ai-video", "muse-ai-video"):
@@ -266,7 +254,7 @@ def test_routes_without_platform_are_priced_from_web_rows():
 
 async def test_list_and_describe_tools():
     out = await server.list_models(kind="video", family="veo")
-    assert out["count"] == 6 and all(m["family"] == "veo" for m in out["models"])
+    assert out["count"] == 2 and all(m["family"] == "veo" for m in out["models"])
     out = await server.list_models(kind="extend")
     assert {m["id"] for m in out["models"]} == {
         "veo-extend", "grok-imagine-video-1.5-extend", "grok-imagine-video-1.5-lite-extend", "seedance-extend",
@@ -330,4 +318,57 @@ async def test_model_busy_is_explained():
     respx.post(f"{BASE}/video-gen/veo").mock(return_value=httpx.Response(
         503, json={"detail": {"error_code": "MODEL_BUSY", "error_message": "busy"}}))
     with pytest.raises(VidoGridError, match="busy or unavailable"):
-        await server.generate_video("a lake at dawn", model="veo-3.1")
+        await server.generate_video("a lake at dawn", model="veo-3.1-lite")
+
+
+def test_only_the_google_models_the_api_still_serves_are_offered():
+    ids = {m.id for m in registry.all_models() if m.family in ("nano-banana", "veo") and m.kind != "extend"}
+    assert ids == {"nano-banana-2.1", "nano-banana-3", "nano-banana-2-lite", "veo-3.1-lite", "omni-1.2-flash"}
+    for gone in ("nano-banana-pro", "nano-banana-2", "veo-3.1", "veo-3.1-fast", "veo-2", "omni-flash", "omni-1.1-flash"):
+        with pytest.raises(VidoGridError, match="Unknown model"):
+            registry.get_model(gone)
+
+
+def test_8k_is_nano_banana_3_only():
+    assert build("nano-banana-3", options={"resolution": "8K"})[1]["resolution"] == "8K"
+    for model in ("nano-banana-2.1", "nano-banana-2-lite"):
+        with pytest.raises(VidoGridError, match="resolution"):
+            build(model, options={"resolution": "8K"})
+
+
+def test_omni_1_2_durations_and_frames():
+    for seconds in (3, 15):
+        assert build("omni-1.2-flash", options={"duration": seconds})[1]["duration"] == seconds
+    for seconds in (2, 16):
+        with pytest.raises(VidoGridError, match="duration"):
+            build("omni-1.2-flash", options={"duration": seconds})
+    # Start + end frame caps the length at 10s; one frame or ingredient images do not.
+    assert build("omni-1.2-flash", options={"duration": 10}, image_urls=["a", "b"])[1]["duration"] == 10
+    with pytest.raises(VidoGridError, match="at most 10 seconds"):
+        build("omni-1.2-flash", options={"duration": 11}, image_urls=["a", "b"])
+    build("omni-1.2-flash", options={"duration": 15}, image_urls=["a"])
+    build("omni-1.2-flash", options={"duration": 15, "mode_image": "ingredient"}, image_urls=["a", "b"])
+    with pytest.raises(VidoGridError, match="at most 2 images"):
+        build("veo-3.1-lite", image_urls=["a", "b", "c"])
+    build("veo-3.1-lite", options={"mode_image": "ingredient"}, image_urls=["a", "b", "c"])
+
+
+def test_omni_1_2_edits_one_reference_video_in_ingredient_mode():
+    _, f = build("omni-1.2-flash", video_urls=["v"])
+    assert f["ref_videos"] == ["v"] and f["mode_image"] == "ingredient"  # filled in: the backend default is frame
+    with pytest.raises(VidoGridError, match="ingredient"):
+        build("omni-1.2-flash", options={"mode_image": "frame"}, video_urls=["v"])
+    with pytest.raises(VidoGridError, match="at most 1 reference videos"):
+        build("omni-1.2-flash", video_urls=["v1", "v2"])
+    with pytest.raises(VidoGridError, match="does not support reference videos"):
+        build("veo-3.1-lite", video_urls=["v"])
+
+
+@respx.mock
+async def test_default_models_are_supported():
+    image = respx.post(f"{BASE}/generate_image").mock(return_value=httpx.Response(200, json={"uuid": "i"}))
+    video = respx.post(f"{BASE}/video-gen/veo").mock(return_value=httpx.Response(200, json={"uuid": "v"}))
+    await server.generate_image("a fox")
+    await server.generate_video("a fox")
+    assert "nano-banana-2.1" in image.calls[0].request.content.decode()
+    assert "veo-3.1-lite" in video.calls[0].request.content.decode()
