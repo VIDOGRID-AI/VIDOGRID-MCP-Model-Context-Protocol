@@ -109,7 +109,10 @@ const root = document.getElementById('root'), meta = document.getElementById('me
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
 function render(r) {{
   if (!r) return;
-  meta.textContent = [r.model, r.credits_used != null ? r.credits_used + ' credits' : ''].filter(Boolean).join(' · ');
+  // Running: ~estimate (credits locked). Finished: the final charge (0 when failed, since it is refunded).
+  const credits = r.credits_used != null ? r.credits_used + ' credits'
+    : r.credits_estimated != null ? '~' + r.credits_estimated + ' credits' : '';
+  meta.textContent = [r.model, credits].filter(Boolean).join(' · ');
   if (r.failed) {{ root.className = 'status'; root.innerHTML = '<b>Generation failed.</b> ' + esc(r.error || ''); return; }}
   if (!r.done) {{ root.className = 'status'; root.innerHTML = 'Still generating' + (r.progress_percent ? ' (' + esc(r.progress_percent) + '%)' : '') + '…'; return; }}
   const media = [...(r.image_urls || []).map((u) => ['img', u]), ...(r.video_urls || []).map((u) => ['video', u])];
