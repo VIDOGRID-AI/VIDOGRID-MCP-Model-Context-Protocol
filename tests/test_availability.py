@@ -80,3 +80,12 @@ async def test_flags_down_fails_open(monkeypatch):
     ids = [m["id"] for m in (await server.list_models())["models"]]
     assert len(ids) == len(registry.all_models())
     assert (await server.describe_model("veo-3.1-lite"))["availability"] == availability.AVAILABLE
+
+
+def test_new_models_follow_their_website_flag():
+    data = {"providers": {}, "models": {name: model("x", visible=False) for name in (
+        "seedance-2-6-plus", "seedance-2-6-flash-plus", "happywan", "happywan-prime", "kling-video-4-5-preview",
+        "muse-2")}}
+    for model_id in ("seedance-2.6", "seedance-2.6-flash", "happywan", "happywan-prime", "kling-video-4-5-preview",
+                     "kling-video-4-5-draft-upgrade", "muse-2"):
+        assert state(model_id, data) == availability.HIDDEN, model_id

@@ -72,7 +72,7 @@
 | `describe_model` | no | One model's options with allowed values, reference limits, and live credit prices |
 | `generate_image` | yes | Start an image job, returns a uuid |
 | `generate_video` | yes | Start a video job, returns a uuid |
-| `extend_video` | yes | Continue a Veo, Omni, Grok Imagine or Seedance video, or upgrade a Seedance 2.5 draft |
+| `extend_video` | yes | Continue a Veo, Omni, Grok Imagine or Seedance video, or upgrade a Seedance 2.5 / Kling 4.5 draft |
 | `get_generation` | no | Check a job; returns image or video URLs when done (inline preview where supported) |
 | `upload_media` | no | Upload a reference file from a local path (stdio); returns a URL for `reference_*_urls` |
 | `get_upload` | no | Hosted servers with an upload backend only; local mode does not need it |
@@ -87,17 +87,18 @@ Model-specific settings go in `options`, for example `generate_video(model="omni
 | **Nano Banana** | `nano-banana-2.1` (default), `nano-banana-3` (up to 8K), `nano-banana-2-lite` (images) |
 | **GPT Image** | `gpt-image-2`, `gpt-image-2.5`, `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` (images) |
 | **Grok** | `grok-image` (image), `grok-imagine-video-1.5`, `grok-imagine-video-1.5-lite` · extend: `grok-imagine-video-1.5-extend`, `grok-imagine-video-1.5-lite-extend` |
-| **Kling** | `kling-video-4-0`, `kling-video-4-0-flash`, `kling-video-3-0`, `kling-video-3-0-edit`, `kling-video-2-6`, `kling-video-2-5`, `kling-video-2-1-5s`, `kling-video-2-1-10s`, motion transfer: `kling-video-motion-4`, `kling-video-motion-3`, `kling-video-motion` |
-| **Seedance** | `seedance-2.0`, `seedance-2.0-fast`, `seedance-2.0-mini`, `seedance-2.5-omni`, `seedance-2.5-flash`, `seedance-2.5-draft` · `seedance-extend`, `seedance-2.5-draft-upgrade` |
+| **Kling** | `kling-video-4-5-preview`, `kling-video-4-0`, `kling-video-4-0-flash`, `kling-video-3-0`, `kling-video-3-0-edit`, `kling-video-2-6`, `kling-video-2-5`, motion transfer: `kling-video-motion-4`, `kling-video-motion-3`, `kling-video-motion` · `kling-video-4-5-draft-upgrade` |
+| **Seedance** | `seedance-2.6`, `seedance-2.6-flash`, `seedance-2.0`, `seedance-2.0-fast`, `seedance-2.0-mini`, `seedance-2.5-omni`, `seedance-2.5-flash`, `seedance-2.5-draft` · `seedance-extend`, `seedance-2.5-draft-upgrade` |
+| **HappyWan** | `happywan`, `happywan-prime` |
 | **Veo / Omni** | `veo-3.1-lite` (default), `omni-1.2-flash` · extend: `veo-extend` |
 | **Flux / MiniMax** | `flux-3`, `minimax-h3` |
-| **Muse / Vela** | `muse-ai-image`, `muse-ai-video`, `vela-ai-image`, `vela-ai-video` |
+| **Muse / Vela** | `muse-2`, `muse-ai-image`, `muse-ai-video`, `vela-ai-image`, `vela-ai-video` |
 
 `list_models` shows only the ones vidogrid.ai offers right now: it reads the same public visibility flags as the website
 (cached for 5 minutes), hides models and providers switched off there, and marks models under maintenance. If the flags
 cannot be read, every model is listed and the API has the final word.
 
-Not offered: the retired `sd-2` / `sd-2.5`, `kling-video-lipsync` (no audio input in the API), Kling extend, Seedance
+Not offered: the retired `sd-2` / `sd-2.5`, Kling 2.1 and `kling-video-lipsync` (the API refuses them), Kling extend, Seedance
 draft upscale, storyboard, and legacy request names (`omni-flash`, ...). Seedance runs on the Seedance
 Plus provider when VidoGrid switches it on; the same model names cover both.
 

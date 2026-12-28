@@ -165,7 +165,7 @@ async def list_models(kind: Literal["image", "video", "extend"] | None = None,
                       family: str | None = None) -> dict:
     """List the models vidogrid.ai offers right now, optionally filtered by kind (image, video, extend) or family.
 
-    Families: nano-banana, gpt-image, grok, muse, vela, veo, seedance, kling, flux, minimax.
+    Families: nano-banana, gpt-image, grok, muse, vela, veo, seedance, kling, happywan, flux, minimax.
     Models marked maintenance cannot take jobs at the moment. Use describe_model for a model's exact options.
     """
     data = await availability.flags()
@@ -227,8 +227,8 @@ async def generate_video(
     """Start a video generation. COSTS CREDITS: tell the user before calling.
 
     `options` holds model-specific settings such as duration, resolution or aspect_ratio. Reference limits differ
-    between models (videos: Omni, Seedance, Kling, MiniMax; audio: Seedance, MiniMax), so call describe_model first
-    if unsure. Returns a job
+    between models (videos: Omni, Seedance, HappyWan, Kling, MiniMax, Muse 2; audio: Seedance, HappyWan,
+    MiniMax, Muse 2), so call describe_model first if unsure. Returns a job
     uuid; poll get_generation for the video URL. Videos take 1-5+ minutes.
     """
     spec = registry.get_model(model, "video")
@@ -242,7 +242,7 @@ async def generate_video(
 @mcp.tool(annotations=_CREDIT_GENERATION)
 async def extend_video(
     model: Literal["veo-extend", "grok-imagine-video-1.5-extend", "grok-imagine-video-1.5-lite-extend",
-                   "seedance-extend", "seedance-2.5-draft-upgrade"],
+                   "seedance-extend", "seedance-2.5-draft-upgrade", "kling-video-4-5-draft-upgrade"],
     video_uuid: str,
     prompt: str = "",
     options: dict[str, Any] | None = None,
@@ -253,8 +253,9 @@ async def extend_video(
     `video_uuid` is the uuid of a completed video made with the matching model: veo-extend for
     veo-3.1-lite and omni-1.2-flash, grok-imagine-video-1.5(-lite)-extend for those Grok models, seedance-extend
     for Seedance (not Seedance Plus runs).
-    seedance-2.5-draft-upgrade re-renders a seedance-2.5-draft video at 1080p/4K and needs no prompt. Kling, Flux,
-    MiniMax, Vela and Muse videos cannot be extended. Describe what happens next in `prompt`. Returns a job uuid;
+    seedance-2.5-draft-upgrade re-renders a seedance-2.5-draft video at 1080p/4K, and kling-video-4-5-draft-upgrade a
+    480p kling-video-4-5-preview video at 1080p; neither needs a prompt. Seedance 2.6, HappyWan, Kling, Flux, MiniMax,
+    Vela and Muse videos cannot be extended. Describe what happens next in `prompt`. Returns a job uuid;
     poll get_generation.
     """
     spec = registry.get_model(model, "extend")

@@ -32,10 +32,10 @@ def test_every_spec_is_internally_consistent():
 def test_model_counts_and_families():
     models = registry.all_models()
     assert len([m for m in models if m.kind == "image"]) == 10
-    assert len([m for m in models if m.kind == "video"]) == 25
-    assert len([m for m in models if m.kind == "extend"]) == 5
+    assert len([m for m in models if m.kind == "video"]) == 29
+    assert len([m for m in models if m.kind == "extend"]) == 6
     assert {m.family for m in models} == {"nano-banana", "grok", "gpt-image", "vela", "muse", "veo", "seedance",
-                                          "kling", "flux", "minimax"}
+                                          "kling", "happywan", "flux", "minimax"}
 
 
 def test_retired_unusable_and_legacy_models_are_not_offered():
@@ -188,6 +188,7 @@ def test_seedance_v2_omni_and_frames():
     assert build("seedance-2.5-omni", options={"duration": 30, "speed": "svip"})[1]["speed"] == "svip"
     with pytest.raises(VidoGridError, match="at most 4000"):
         build("seedance-2.0", prompt="x" * 4001)
+    assert build("seedance-2.5-omni", prompt="x" * 15000)  # 4000 is the 2.0 limit only
     with pytest.raises(VidoGridError, match="at most 12 references"):
         build("seedance-2.0", image_urls=["i"] * 9, video_urls=["v"] * 3, audio_urls=["a"])
 
@@ -203,7 +204,6 @@ def test_kling_models():
     assert ep == "/video-gen/kling" and f["model"] == "kling-video-4-0" and f["mode"] == "720p"
     assert len(f["ref_images"]) == 10 and f["ref_videos"] == ["v1", "v2"]
     assert build("kling-video-3-0")[1]["mode"] == "standard_720"  # plain mode values misroute 3.0
-    assert build("kling-video-2-1-10s")[1]["duration"] == 10
     with pytest.raises(VidoGridError, match="mode"):
         build("kling-video-4-0-flash", options={"mode": "1080p"})
     with pytest.raises(VidoGridError, match="requires at least 1 reference videos"):
@@ -258,7 +258,7 @@ async def test_list_and_describe_tools():
     out = await server.list_models(kind="extend")
     assert {m["id"] for m in out["models"]} == {
         "veo-extend", "grok-imagine-video-1.5-extend", "grok-imagine-video-1.5-lite-extend", "seedance-extend",
-        "seedance-2.5-draft-upgrade"}
+        "seedance-2.5-draft-upgrade", "kling-video-4-5-draft-upgrade"}
     d = await server.describe_model("omni-1.2-flash")
     assert d["options"]["duration"]["range"] == [3, 15]
 
@@ -372,3 +372,87 @@ async def test_default_models_are_supported():
     await server.generate_video("a fox")
     assert "nano-banana-2.1" in image.calls[0].request.content.decode()
     assert "veo-3.1-lite" in video.calls[0].request.content.decode()
+
+
+# ---------------------------------------------------------------- models added 2026-12
+def test_nano_banana_3_has_8k_and_the_wide_ratio_list():
+    assert build("nano-banana-3", options={"resolution": "8K", "aspect_ratio": "8:1"})[1]["resolution"] == "8K"
+    assert build("nano-banana-2.1", options={"aspect_ratio": "4:5"})[1]["aspect_ratio"] == "4:5"
+    with pytest.raises(VidoGridError, match="aspect_ratio"):
+        build("nano-banana-2-lite", options={"aspect_ratio": "4:5"})
+
+
+def test_seedance_26_and_happywan_use_the_v2_route():
+    for model, res, seconds, images in (("seedance-2.6", "4k", 30, 30), ("seedance-2.6-flash", "480p", 30, 10),
+                                        ("happywan", "480p", 45, 50), ("happywan-prime", "1080p", 45, 50)):
+        ep, f = build(model, options={"resolution": res, "duration": seconds}, image_urls=["i"] * images)
+        assert ep == "/video-gen/seedance-v2" and f["model"] == model and f["mode"] == "omni"
+        assert len(f["reference_images"]) == images
+        with pytest.raises(VidoGridError, match="duration"):
+            build(model, options={"duration": seconds + 1})
+        with pytest.raises(VidoGridError, match=f"at most {images} reference images"):
+            build(model, image_urls=["i"] * (images + 1))
+        _, f = build(model, options={"mode": "frames"}, image_urls=["start", "end"])
+        assert f["start_frame"] == "start" and f["last_frame"] == "end" and "reference_images" not in f
+        with pytest.raises(VidoGridError, match="only start/last frame images"):
+            build(model, options={"mode": "frames"}, image_urls=["a"], video_urls=["v"])
+    for model, res in (("seedance-2.6", "480p"), ("seedance-2.6-flash", "4k"), ("happywan", "4k")):
+        with pytest.raises(VidoGridError, match="resolution"):
+            build(model, options={"resolution": res})
+
+
+def test_prompt_limits_follow_the_model():
+    assert build("seedance-2.6", prompt="x" * 15000)
+    with pytest.raises(VidoGridError, match="at most 15000"):
+        build("seedance-2.6", prompt="x" * 15001)
+    assert build("happywan", prompt="x" * 20000)
+    with pytest.raises(VidoGridError, match="at most 10000"):
+        build("kling-video-4-5-preview", prompt="x" * 10001)
+
+
+def test_kling_45_preview_frames_ingredients_and_upgrade():
+    ep, f = build("kling-video-4-5-preview", options={"duration": 45, "aspect_ratio": "21:9"}, image_urls=["a", "b"])
+    assert ep == "/video-gen/kling" and f["mode"] == "480p" and f["ref_images"] == ["a", "b"]
+    with pytest.raises(VidoGridError, match="at most 2 images"):
+        build("kling-video-4-5-preview", image_urls=["a", "b", "c"])
+    assert build("kling-video-4-5-preview", options={"mode_image": "ingredient"}, image_urls=["i"] * 10)
+    with pytest.raises(VidoGridError, match="mode"):
+        build("kling-video-4-5-preview", options={"mode": "720p"})
+    with pytest.raises(VidoGridError, match="does not support reference videos"):
+        build("kling-video-4-5-preview", video_urls=["v"])
+    ep, f = build("kling-video-4-5-draft-upgrade", prompt="", history_uuids=["d1"])
+    assert ep == "/video-gen/kling/upgrade-draft" and f == {"ref_history": ["d1"]}
+
+
+def test_muse_2_references():
+    ep, f = build("muse-2", options={"duration": 30}, image_urls=["u"] * 9, history_uuids=["h"], audio_urls=["a"])
+    assert ep == "/video-gen/muse-2" and "model" not in f and "image_mode" not in f
+    assert len(f["file_urls"]) == 9 and f["ref_history"] == ["h"] and f["ref_audios"] == ["a"]
+    _, f = build("muse-2", options={"image_mode": "frame"}, image_urls=["s", "e"], audio_urls=["a"])
+    assert f["first_frame"] == "s" and f["last_frame"] == "e" and f["ref_audios"] == ["a"] and "file_urls" not in f
+    assert len(build("muse-2", video_urls=["v"] * 5)[1]["ref_videos"]) == 5
+    with pytest.raises(VidoGridError, match="not both"):
+        build("muse-2", image_urls=["u"], video_urls=["v"])
+    with pytest.raises(VidoGridError, match="not both"):
+        build("muse-2", history_uuids=["h"], video_urls=["v"])
+    with pytest.raises(VidoGridError, match="at most 10 reference images"):
+        build("muse-2", image_urls=["u"] * 10, history_uuids=["h"])
+    with pytest.raises(VidoGridError, match="must be image URLs"):
+        build("muse-2", options={"image_mode": "frame"}, history_uuids=["h"])
+    with pytest.raises(VidoGridError, match="duration"):
+        build("muse-2", options={"duration": 31})
+
+
+def test_kling_21_is_removed():
+    for model in ("kling-video-2-1-5s", "kling-video-2-1-10s"):
+        with pytest.raises(VidoGridError, match="Unknown model"):
+            registry.get_model(model)
+
+
+@respx.mock
+async def test_draft_upgrade_sends_no_prompt():
+    route = respx.post(f"{BASE}/video-gen/kling/upgrade-draft").mock(
+        return_value=httpx.Response(200, json={"uuid": "up"}))
+    out = await server.extend_video("kling-video-4-5-draft-upgrade", "draft-uuid")
+    body = route.calls[0].request.content.decode()
+    assert out["uuid"] == "up" and "ref_history=draft-uuid" in body and "prompt" not in body
