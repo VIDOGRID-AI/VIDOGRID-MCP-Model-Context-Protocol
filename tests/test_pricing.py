@@ -26,9 +26,9 @@ API_ROWS = payload(
 )
 WEB_ROWS = payload(
     row("grok-imagine-video-1.5", 999.0, resolution="480p", video_duration=6),  # UAPI rows win when a model has them
-    row("veo-3.1", 100.0, service_mode="stable", resolution="720p"),
-    row("veo-3.1", 100.0, service_mode="unstable", resolution="720p"),  # same price twice: shown once
-    row("veo-3.1-fast", 4.0, resolution="720p"),  # must not leak into veo-3.1
+    row("veo-3.1-lite", 4.0, service_mode="unstable", resolution="720p"),
+    row("veo-3.1-lite", 4.0, service_mode="t2v", resolution="720p"),  # same price twice: shown once
+    row("veo-3.1", 100.0, resolution="720p"),  # must not leak into veo-3.1-lite
     row("omni-1.2-flash", 9.0, resolution="720p", video_duration=3),
     row("seedance-2-omni_pro", 20.0, "second", resolution="720p"),
     row("seedance-2-omni_fast", 12.0, "second", resolution="720p"),  # seedance-2.0-fast's row, not seedance-2.0's
@@ -57,7 +57,7 @@ async def test_describe_model_shows_live_prices_and_caches(monkeypatch):
         {"resolution": "480p", "duration_s": 10, "credits": 12, "per": "video"},
     ]
     assert "estimated_credit" in d["pricing"]["exact_cost"]
-    await server.describe_model("veo-3.1")
+    await server.describe_model("veo-3.1-lite")
     assert route.call_count == 2  # one request per platform, then served from the cache
 
 
@@ -65,7 +65,7 @@ async def test_describe_model_shows_live_prices_and_caches(monkeypatch):
 async def test_model_matching_platforms_and_names(monkeypatch):
     mock_price_list(monkeypatch)
     table = await pricing.price_table()
-    assert prices("veo-3.1", table) == [{"resolution": "720p", "credits": 100, "per": "video"}]
+    assert prices("veo-3.1-lite", table) == [{"resolution": "720p", "credits": 4, "per": "video"}]
     # Veo/Omni and Seedance routes look prices up without a platform, so WEB rows apply even when UAPI rows exist.
     assert prices("omni-1.2-flash", table) == [{"resolution": "720p", "duration_s": 3, "credits": 9, "per": "video"}]
     assert prices("seedance-2.0", table) == [{"mode": "pro", "resolution": "720p", "credits": 20, "per": "second"}]
@@ -82,12 +82,12 @@ async def test_model_matching_platforms_and_names(monkeypatch):
 async def test_price_list_down_still_describes_the_model(monkeypatch):
     monkeypatch.setattr(pricing, "_fetch_table", real_fetch_table)
     respx.get(PRICES).mock(return_value=httpx.Response(503))
-    d = await server.describe_model("veo-3.1")
+    d = await server.describe_model("veo-3.1-lite")
     assert d["pricing"]["prices"] == "Live price list unavailable right now."
     assert d["options"]["resolution"]["choices"] == ["720p", "1080p"]
 
 
 async def test_model_missing_from_list():
     pricing._cache[pricing._base_url()] = (float("inf"), {"api": {}, "web": {}})
-    assert "Not in the public price list" in (await server.describe_model("veo-3.1"))["pricing"]["prices"]
+    assert "Not in the public price list" in (await server.describe_model("veo-3.1-lite"))["pricing"]["prices"]
     assert (await server.describe_model("veo-extend"))["pricing"]["prices"] == "Same as the original video's model."
